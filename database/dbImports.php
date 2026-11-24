@@ -26,7 +26,8 @@ const IMPORT_TYPES = [
     'Donor first name' => [false, 'Jane'], 'Donor last name' => [false, 'Smith'], 'Amount' => [true, '250'],
     'Fee' => [false, ''], 'Payment method' => [true, 'check'], 'Platform' => [true, 'in_person'], 'Check number' => [false, '1042'],
     'Deposit date' => [false, '10/16/2026'], 'Campaign' => [false, 'Thanksgiving Drive'], 'In honor of' => [false, ''],
-    'Send receipt' => [false, 'Yes'], 'Reason / notes' => [false, 'Annual gift']]],
+    'Send receipt' => [false, 'Yes'], 'Reason / notes' => [false, 'Annual gift'],
+    'Source' => [false, ''], 'Source ID' => [false, '']]],   // optional: the site a gift came from and its id there (migration 020)
   'noncash' => ['label' => 'Non-cash donations', 'columns' => [
     'Date received' => [true, '10/20/2026'], 'Donor email' => [false, 'jane.smith@example.com'], 'Donor ID' => [false, ''],
     'Donor first name' => [false, 'Jane'], 'Donor last name' => [false, 'Smith'], 'Item description' => [true, 'Canned green beans'],
@@ -256,6 +257,13 @@ function import_check_row($type, array $cells, array &$seen, $rowNo = '?') {
             }
             if (import_yes($cells['Send receipt'])) { $post['send_receipt'] = '1'; }
             $form = donation_form_from_post($post, $type);
+            if ($type === 'cash') {   // the gift's id on another site (bulk imports): kept so the same gift is never imported twice
+                $form['ext_source'] = $cells['Source'];
+                $form['ext_id'] = $cells['Source ID'];
+                if ($form['ext_id'] !== '' && $form['ext_source'] === '') { $errors[] = 'Source is required when Source ID is given.'; }
+                if (mb_strlen($form['ext_source'], 'UTF-8') > 30) { $errors[] = 'Source must be 30 characters or fewer.'; }
+                if (mb_strlen($form['ext_id'], 'UTF-8') > 100) { $errors[] = 'Source ID must be 100 characters or fewer.'; }
+            }
             $more = donation_form_validate($form, $type);
             // The add page never offers the anonymous donor, so its validator refuses it; a template row with
             // no donor details is an anonymous gift on purpose.
@@ -331,6 +339,13 @@ function import_duplicate($type, array $form) {
             }
             break;
         case 'cash':
+            if (($form['ext_id'] ?? '') !== '') {   // a gift with an id on another site is the same gift whatever its amount or date
+                $key = 'x|' . strtolower($form['ext_source']) . '|' . strtolower($form['ext_id']);
+                $sql = 'SELECT id FROM donations WHERE external_source = ? AND external_id = ? LIMIT 1';
+                $args = ['ss', $form['ext_source'], $form['ext_id']];
+                $what = 'This gift (' . $form['ext_source'] . ' ' . $form['ext_id'] . ') was already imported';
+                break;
+            }
             // Anonymous gifts of the same amount on the same day are normal (a cash jar); only a check number
             // can tell two of them apart, so without one they are not checked.
             if ((int) $form['donor'] === DONOR_ANONYMOUS_ID && $form['check_number'] === '') { return [null, null, '']; }
@@ -439,7 +454,22 @@ function import_create($type, array $form, $donorId, $byUser) {
             return $id;
         case 'cash':
         case 'noncash':
-            return donation_create($type, $form, $byUser);
+            $giftId = donation_create($type, $form, $byUser);
+            if ($giftId && $type === 'cash' && ($form['ext_id'] ?? '') !== '') {
+                // donation_create() has no source fields; set them right after. The unique key on them refuses a second
+                // copy; if this fails the gift still exists, so the row is still marked imported.
+                try {
+                    $con = connect();
+                    $stmt = $con->prepare('UPDATE donations SET external_source = ?, external_id = ? WHERE id = ?');
+                    $stmt->bind_param('ssi', $form['ext_source'], $form['ext_id'], $giftId);
+                    $stmt->execute();
+                    $stmt->close();
+                    mysqli_close($con);
+                } catch (mysqli_sql_exception $e) {
+                    error_log('import: gift ' . $giftId . ' source id not saved: ' . $e->getMessage());
+                }
+            }
+            return $giftId;
         case 'volunteer':
             return hours_create([(int) $donorId], $form, $byUser) ? true : false;   // hours_create returns a count, not an id
         default:

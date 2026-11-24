@@ -8,6 +8,7 @@
 //     `noncash` (UF2-134) and `hours` (UF2-138) are built; the other rows' buttons say "Coming soon" until their case exists in exportData.php
 require_once 'include/fishnet-layout.php';
 require_once 'database/dbImports.php';
+require_once 'include/importSources.php';   // IMPORT_BULK_* limits
 
 // key => [label, what the template holds]
 $imports = [
@@ -45,8 +46,10 @@ $importErrors = [
   'nofile' => 'Choose a .csv or .xlsx file to upload.',
   'size'   => 'The file is too big (2 MB at most). Split it into smaller files.',
   'failed' => 'The import could not be saved. Try again.',
+  'bulk_count' => 'Upload at most ' . IMPORT_BULK_MAX_FILES . ' files at a time.',
 ];
 $importError = fish_str($_GET, 'import_error');
+$bulkMode = $importError === 'bulk_count';   // reopen in Bulk import after a bulk upload error
 $importMessage = $importError === 'file' ? (string) ($_SESSION['import_message'] ?? 'The file could not be read.') : ($importErrors[$importError] ?? null);
 unset($_SESSION['import_message']);
 $reviewNotes = ['imported' => 'Row imported.', 'skipped' => 'Row skipped.', 'failed' => 'That row still has a problem; use Fix.'];
@@ -78,11 +81,15 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
 
       <div class="data-cols">
         <!-- ===== Import ===== -->
-        <section class="card table-card">
+        <section class="card table-card import-card">
           <h2 class="section-title">Import</h2>
           <?php if ($importMessage !== null): ?><div class="form-errors" role="alert"><?= h($importMessage) ?></div><?php endif; ?>
           <?php if ($reviewNote !== null): ?><div class="form-success" role="status"><?= h($reviewNote) ?></div><?php endif; ?>
-          <form class="import-form" method="post" action="importHandler.php" enctype="multipart/form-data">
+          <div class="mode-choices" role="radiogroup" aria-label="Import mode">
+            <label class="mode-choice"><input type="radio" name="importMode" id="modeSingle"<?= $bulkMode ? '' : ' checked' ?>><span><strong>Single template</strong><small>Fill in one of our templates</small></span></label>
+            <label class="mode-choice"><input type="radio" name="importMode" id="modeBulk"<?= $bulkMode ? ' checked' : '' ?>><span><strong>Bulk import</strong><small>Data dumps from other sites</small></span></label>
+          </div>
+          <form class="import-form mode-single" method="post" action="importHandler.php" enctype="multipart/form-data">
             <?= auth_csrf_field() ?>
             <input type="hidden" name="action" value="upload">
             <p class="step">1. Pick what you are importing</p>
@@ -108,6 +115,20 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
 
             <button type="submit" class="btn btn-yellow upload-btn"<?= $canImportAny ? '' : ' disabled title="You do not have access to imports"' ?>>Upload &amp; check</button>
             <p class="fine">Nothing is saved until the file is checked for errors and duplicates.</p>
+          </form>
+
+          <form class="import-form mode-bulk" method="post" action="importHandler.php" enctype="multipart/form-data">
+            <?= auth_csrf_field() ?>
+            <input type="hidden" name="action" value="bulk_upload">
+            <p class="step">Upload data dumps from other sites</p>
+            <p class="section-note">Pick one or more .csv or .xlsx files (up to <?= (int) IMPORT_BULK_MAX_FILES ?>, <?= (int) (IMPORT_BULK_MAX_BYTES / 1048576) ?> MB each). Each file is matched to the site it came from and converted for you. One file can hold donors, gifts, hours and communications together.</p>
+            <label class="drop-zone">
+              <input type="file" name="files[]" accept=".csv,.xlsx" multiple required>
+              <span class="drop-text">Drag files here<br>or <u>choose files</u></span>
+              <span class="drop-file" hidden></span>
+            </label>
+            <button type="submit" class="btn btn-yellow upload-btn"<?= $canImportAny ? '' : ' disabled title="You do not have access to imports"' ?>>Upload &amp; check</button>
+            <p class="fine">Nothing is saved until each file is checked and you click Import.</p>
           </form>
         </section>
 
@@ -163,7 +184,7 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
                 <tr>
                   <td><?= h(date('M j, Y', strtotime($b['created_at']))) ?><span class="sub"><?= h($b['uploaded_by']) ?></span></td>
                   <td><?= h($typeLabel($b['import_type'])) ?></td>
-                  <td><a href="importPreview.php?id=<?= (int) $b['id'] ?>"><?= h($b['file_name']) ?></a></td>
+                  <td><a href="<?= !empty($b['bulk_id']) ? 'importBulk.php?bulk=' . h(urlencode($b['bulk_id'])) : 'importPreview.php?id=' . (int) $b['id'] ?>"><?= h($b['file_name']) ?></a></td>
                   <td><?= (int) $b['rows_added'] ?> of <?= (int) $b['rows_total'] ?><?php if ($open): ?><span class="sub"><?= $open ?> need review</span><?php endif; ?></td>
                   <td><?php if ($b['status'] === 'checked'): ?><span class="status pending">Not imported yet</span>
                       <?php elseif ($open): ?><span class="status pending">Needs review</span>

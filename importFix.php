@@ -19,7 +19,9 @@ if (!import_can($type)) {
     fishnet_close();
     exit;
 }
-$toPreview = fish_str($_GET, 'back') === 'preview';
+$backTo = fish_str($_GET, 'back');
+$toPreview = $backTo === 'preview';
+$toBulk = $backTo === 'bulk' && !empty($batch['bulk_id']);
 $cells = import_cells($type, $row['data']);
 
 fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.css']);
@@ -41,7 +43,7 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
         <?= auth_csrf_field() ?>
         <input type="hidden" name="action" value="fix">
         <input type="hidden" name="row" value="<?= (int) $row['id'] ?>">
-        <?php if ($toPreview): ?><input type="hidden" name="back" value="preview"><?php endif; ?>
+        <?php if ($toPreview): ?><input type="hidden" name="back" value="preview"><?php elseif ($toBulk): ?><input type="hidden" name="back" value="bulk"><?php endif; ?>
         <div class="fix-grid">
           <?php foreach (IMPORT_TYPES[$type]['columns'] as $h => [$required]): $id = 'c' . md5($h); ?>
           <div class="field">
@@ -53,7 +55,7 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
         <p class="fine">Dates as MM/DD/YYYY. The template's Instructions sheet lists every column's allowed values.</p>
         <div class="preview-actions">
           <button type="submit" class="btn btn-yellow"><?= $batch['status'] === 'imported' ? 'Save &amp; import' : 'Save &amp; re-check' ?></button>
-          <a class="btn btn-outline" href="<?= $toPreview ? 'importPreview.php?id=' . (int) $batch['id'] : 'dataImports.php' ?>">Cancel</a>
+          <a class="btn btn-outline" href="<?= $toPreview ? 'importPreview.php?id=' . (int) $batch['id'] : ($toBulk ? 'importBulk.php?bulk=' . urlencode($batch['bulk_id']) : 'dataImports.php') ?>">Cancel</a>
         </div>
       </form>
 
