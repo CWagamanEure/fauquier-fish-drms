@@ -1,12 +1,12 @@
 <?php
 // Add an expense (UF2-168): one payment FISH made, saved to `expenses` (migration 019) and shown on the
-// Treasurer page as money out. Saving needs donations edit, the same area the Treasurer page reads with.
+// Treasurer page as money out. Saving needs donations view and edit (fish_can_record_expenses()).
 // After saving, the Treasurer page opens on the month of the expense so the new row is in the log.
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbTreasurer.php';
 
-$canSave = fish_can('donations', 'edit');
+$canSave = fish_can_record_expenses();
 $form = treasurer_expense_defaults();
 $errors = [];
 $campaigns = [];
@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         treasurer_add_expense($form, $fishnetUser->get_id());
         $month = substr($form['expense_date'], 0, 7);   // "2026-11"
         header('Location: treasurer.php?' . http_build_query([
-          'from' => $month . '-01', 'to' => date('Y-m-t', strtotime($month . '-01')), 'expense' => 'added']));
+          'from' => $month . '-01', 'to' => date('Y-m-t', strtotime($month . '-01')), 'expense' => 'added']), true, 303);
         exit;
       } catch (mysqli_sql_exception $e) {
         error_log('addExpense.php save: ' . $e->getMessage());
@@ -63,7 +63,8 @@ fishnet_open('Add expense', 'treasurer', ['forms.css']);
       <div class="notice" role="status">Your account cannot record expenses.</div>
       <?php else: ?>
       <div class="split">
-        <form class="card form-card" method="post" action="addExpense.php" novalidate>
+        <!-- The button is disabled after the first submit so a double click cannot save the expense twice. -->
+        <form class="card form-card" method="post" action="addExpense.php" novalidate onsubmit="this.querySelector('button[type=submit]').disabled = true;">
           <?= auth_csrf_field() ?>
           <?php if ($loadError): ?><div class="notice" role="alert">Could not load the campaign list. Please try again shortly.</div><?php endif; ?>
           <?php if ($errors): ?>

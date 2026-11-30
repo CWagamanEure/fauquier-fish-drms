@@ -7,7 +7,7 @@ require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbTreasurer.php';
 $canView = fish_can('donations', 'view');   // expenses have no permission area of their own
-$canAddExpense = fish_can('donations', 'edit');   // same gate addExpense.php uses
+$canAddExpense = fish_can_record_expenses();   // same gate addExpense.php uses
 $expenseAdded = fish_str($_GET, 'expense') === 'added';
 
 // ---------- filters (GET, validated) ----------
@@ -77,7 +77,7 @@ fishnet_open('Treasurer', 'treasurer', ['donor.css', 'forms.css', 'treasurer.css
         </div>
       </section>
 
-      <?php if ($expenseAdded): ?><div class="notice" role="status">Expense saved. It is in the log below.</div><?php endif; ?>
+      <?php if ($expenseAdded && $canView): ?><div class="notice" role="status">Expense saved. It is in the log below.</div><?php endif; ?>
       <?php if (!$canView): ?>
       <div class="notice" role="status">Your account cannot view donations.</div>
       <?php else: ?>
