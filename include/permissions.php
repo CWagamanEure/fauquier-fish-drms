@@ -46,6 +46,12 @@ function fish_can_record_donations() {
     return fish_can('donations', 'view') && fish_can('donations', 'edit') && fish_can('donors', 'view');
 }
 
+// Recording an expense (addExpense.php and the Treasurer page's "+ Add expense", UF2-168): donations view and edit.
+// Expenses have no permission area of their own; edit without view must not write money-out rows it cannot see.
+function fish_can_record_expenses() {
+    return fish_can('donations', 'view') && fish_can('donations', 'edit');
+}
+
 /**
  * Downloading the cash and non-cash donations CSVs (exportData.php, those two rows on dataImports.php):
  * donations view, so a file never holds more than the donations list and gift pages already show. The
