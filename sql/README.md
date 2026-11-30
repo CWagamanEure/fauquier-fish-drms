@@ -19,7 +19,9 @@ files already listed and stops with an error if an applied file was edited after
 
 ## Adding a migration
 
-1. Create `migrations/NNN_short_description.sql` with the next three-digit number.
+1. Create `migrations/NNN_short_description.sql` with the next three-digit number. Two files share 019
+   (`019_drop_unused_casa_tables.sql` and `019_expenses.sql`, merged from parallel branches); refer to
+   migrations by full filename, and the next number is 020.
 2. Write it so it can run twice without error: `CREATE TABLE IF NOT EXISTS`,
    `ADD COLUMN IF NOT EXISTS`, `ADD INDEX IF NOT EXISTS`, `CREATE OR REPLACE VIEW/TRIGGER`,
    and backfills guarded by `WHERE target IS NULL`. Foreign keys on existing tables need the
@@ -65,6 +67,8 @@ missing from that list (the pull request check shows a warning). See `docs/deplo
 | `outreach`, `outreach_channels`, `outreach_files` (016) | One row per social post or mass mailing, one row per channel it went out on, and its optional photo (stored privately under `uploads/outreach/`, served by `download.php?type=outreach`). The app removes the file from disk when a photo is replaced or removed or the post is deleted; the `ON DELETE CASCADE` on `outreach_files` only removes the row, so any other code that deletes outreach rows must remove the file too | UF2-141..144 |
 | `outreach_channels.post_url` (017) | One link per channel (a post on Facebook and Instagram has two). 017 copied each post's old single `outreach.post_url` onto its channels and cleared it; that column is no longer read or written | UF2-141..144 |
 | `import_batches`, `import_rows` (018) | Data & Imports: one `import_batches` row per uploaded file (`checked` until Import, then `importing` / `imported`, or `cancelled`; an Import interrupted for 10 minutes is closed and its leftover rows go to Needs review) and one `import_rows` row per data row, holding its cells as JSON and its status: `ready` (passed every check), `error`, `duplicate` (`match_id` is the record it matches), `imported` (`record_id` is the record created; NULL for volunteer hours), `skipped`, or `saving` while it is being saved. `dup_key` is what makes two rows of one file the same. The uploaded file itself is not kept | Sprint 5 imports |
+| Dropped: `associations`, `reports`, `emails`, `files` (019_drop_unused_casa_tables) | Unused tables from the CASA baseline `casadb.sql`; nothing read or wrote them. `outreach.post_url` stays because 017 names it and CI replays every migration | UF2-157 |
+| `expenses` (019_expenses) | Money out for the Treasurer page; see [Expenses](#expenses-019_expenses-uf2-165) below | UF2-165 |
 
 `dbevents` doubles as the campaigns table: `donations.eventID` and every `campaign_id` column
 point at it. A `completed` value of `'1'` or `'yes'` hides a campaign from the donation form. Anonymous gifts use donor id 999 (migration 003 guarantees the row exists). Demo rows
@@ -90,3 +94,18 @@ Rules for saving and showing `donor_contacts` (UF2-130):
   migration replay never brings a deleted contact back.
 - Read contacts by `donor_id`, only on pages gated by `fish_can('donors', 'view')`, and escape every field
   with `h()`.
+
+## Expenses (019_expenses, UF2-165)
+
+`expenses` holds money out for the Treasurer page: `expense_date`, `payee`, `category` (free text until the
+add-expense form, UF2-168, fixes the list), optional `campaign_id` (`dbevents.id`, `ON DELETE RESTRICT` like `donations.eventID`),
+`amount` (`DECIMAL(12,2)`, `CHECK (amount > 0)`), `notes`, `recorded_by` (`dbpersons.id`) and timestamps.
+
+- The Treasurer page reads it with `database/dbTreasurer.php`. An expense's (and a donation's) fund is its
+  campaign's Fund / designation (`dbevents.fund`), "General Fund" when there is no campaign or no designation.
+  Donations link to campaigns through `donations.eventID`, expenses through `expenses.campaign_id`. The fund is
+  read at display time, so changing a campaign's designation moves its past gifts and expenses with it.
+- Reading needs `fish_can('donations', 'view')`; there is no separate expenses permission area, so every role
+  preset (viewer included) sees expenses, as it sees donations. A per-user override hides both.
+- Writes (UF2-168) must carry `auth_csrf_field()`, check donations view and edit (as
+  `fish_can_record_donations()` does), use prepared statements and set `recorded_by` to the signed-in user.

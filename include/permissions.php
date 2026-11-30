@@ -64,6 +64,49 @@ function fish_can_export_hours() {
     return fish_can('donors', 'view');
 }
 
+/**
+ * Downloading the donor emails CSV (exportData.php, the "All emails" row on dataImports.php): donors view, the rule
+ * the donor profile uses to show a donor's email and their organization's contact people (UF2-132).
+ */
+function fish_can_export_emails() {
+    return fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor list CSV (exportData.php, the "Donor list with contact and status" row on dataImports.php):
+ * donors view, as the hours and emails exports and the profile's contact-people section (UF2-136). Status and
+ * last gift date are gift dates only, which donor.php already shows; no amounts.
+ */
+function fish_can_export_donor_list() {
+    return fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor totals CSV (exportData.php, the "Donors with hours and donations" row on dataImports.php):
+ * donations view, as the cash and non-cash exports (the amounts), and donors view, as the hours and donor list
+ * exports (the hours and the donor list) (UF2-135).
+ */
+function fish_can_export_donor_totals() {
+    return fish_can('donations', 'view') && fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor tax receipts CSV (exportData.php, the "Donor tax receipts" row on dataImports.php): donations
+ * view for the year's amounts and items, and donors view for the addresses and contacts, as the donor totals export
+ * (UF2-137).
+ */
+function fish_can_export_tax_receipts() {
+    return fish_can('donations', 'view') && fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the LYBUNT and SYBUNT contact list CSV (exportData.php, the "LYBUNT and SYBUNT contact list" row on
+ * dataImports.php): donors view, as the donor list export; status and last gift date only, no amounts (UF2-139).
+ */
+function fish_can_export_lapsed() {
+    return fish_can('donors', 'view');
+}
+
 // Logging or editing volunteer hours (addHours.php, hours.php and the profile's "+ Log hours"): donors view
 // and edit. The users enum has no volunteers area, so donor permissions govern volunteer records.
 function fish_can_log_hours() {
