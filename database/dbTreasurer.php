@@ -22,7 +22,6 @@ const TREASURER_EXPENSE_CATEGORIES = [
     'fees'              => 'Bank & platform fees',
     'other'             => 'Other',
 ];
-const TREASURER_MONEY_PATTERN = '/^\d{1,10}(\.\d{1,2})?$/';   // 12.50, no $ or commas (DECIMAL(12,2))
 // The fund label of a row joined to its campaign as `e` (bound, never interpolated from input).
 const TREASURER_FUND_SQL = "COALESCE(NULLIF(TRIM(e.fund), ''), '" . TREASURER_GENERAL_FUND . "')";
 
@@ -199,7 +198,10 @@ function treasurer_expense_from_post(array $post) {
     foreach ($form as $key => $unused) {
         $form[$key] = is_string($post[$key] ?? null) ? trim($post[$key]) : '';
     }
-    $form['amount'] = str_replace(['$', ','], '', $form['amount']);   // "$1,250.00" -> "1250.00"
+    // "$1,250.00" -> "1250.00". Commas only count as thousands separators ("1,25" stays invalid, not 125).
+    $amount = ltrim($form['amount'], '$');
+    if (preg_match('/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/', $amount)) { $amount = str_replace(',', '', $amount); }
+    $form['amount'] = $amount;
     return $form;
 }
 
@@ -216,13 +218,13 @@ function treasurer_expense_errors(array $form, array $campaigns) {
     } elseif (mb_strlen($form['payee']) > 255) {
         $errors[] = 'Keep "Paid to" under 255 characters.';
     }
-    if (!preg_match(TREASURER_MONEY_PATTERN, $form['amount']) || (float) $form['amount'] <= 0) {
+    if (!preg_match(DONATION_NUMBER_PATTERN, $form['amount']) || (float) $form['amount'] <= 0) {
         $errors[] = 'Enter an amount more than $0, like 125.00.';
     }
     if (!isset(TREASURER_EXPENSE_CATEGORIES[$form['category']])) {
         $errors[] = 'Choose a category.';
     }
-    if ($form['campaign_id'] !== '' && !isset($campaigns[(int) $form['campaign_id']])) {
+    if ($form['campaign_id'] !== '' && (!ctype_digit($form['campaign_id']) || !isset($campaigns[(int) $form['campaign_id']]))) {
         $errors[] = 'Choose a campaign from the list, or No campaign.';
     }
     if (mb_strlen($form['notes']) > 2000) {
