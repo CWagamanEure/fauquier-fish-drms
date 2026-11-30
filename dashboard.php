@@ -76,16 +76,18 @@ $lastMonthShort = $lmStart->format('M');
 
 // Welcome row (UF2-169): the signed-in user's first name and role, not a hard-coded "Charity".
 // Falls back to the full name, then to no name at all, so an account with blank names still reads well.
-$welcomeName = trim((string) $fishnetUser->get_first_name());
-if ($welcomeName === '') { $welcomeName = trim((string) $fishnetUser->get_name()); }
-$welcomeRole = user_role_label($fishnetUser->get_role());
+// $fishnetUser can be null when the account could not be re-read (a database fault in auth_refresh_account()),
+// so the row then reads "Welcome back!" with no role instead of a fatal error.
+$welcomeName = $fishnetUser ? trim((string) $fishnetUser->get_first_name()) : '';
+if ($welcomeName === '' && $fishnetUser) { $welcomeName = trim((string) $fishnetUser->get_name()); }
+$welcomeRole = $fishnetUser ? user_role_label($fishnetUser->get_role()) : '';
 fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
 ?>
 <!-- Html Section -->
       <section class="welcome-row">
         <div>
           <!-- the signed-in user's role and first name (UF2-169) -->
-          <p class="role"><?= h($welcomeRole) ?></p>
+          <?php if ($welcomeRole !== ''): ?><p class="role"><?= h($welcomeRole) ?></p><?php endif; ?>
           <h1>Welcome back<?= $welcomeName !== '' ? ', ' . h($welcomeName) : '' ?>!</h1>
         </div>
         <div class="actions">
