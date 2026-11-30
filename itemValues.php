@@ -1,6 +1,8 @@
 <?php
 // Item values: set a dollar value for each non-cash donation category and apply it to the items in that
-// category (UF2-170). Reading needs donations view; Apply needs donations edit. Adding a category is still
+// category (UF2-170). Reading needs donations view; Apply needs donations view and edit, like every other
+// donation write (fish_can_record_donations()): Apply rewrites non_cash_donations.estimated_value, so it is gated
+// on the donations area rather than data_import, even though the page sits under Data & Imports. Adding a category is still
 // front end only: categories are the ENUM on non_cash_donations.category, so a new one needs a categories
 // table and changes to every page that lists categories (left for a later ticket).
 require_once 'include/fishnet-layout.php';
@@ -8,7 +10,7 @@ require_once 'include/permissions.php';
 require_once 'database/dbItemValues.php';
 
 $canView = fish_can('donations', 'view');
-$canEdit = fish_can('donations', 'edit');
+$canEdit = $canView && fish_can('donations', 'edit');   // edit without view must not write values it cannot see
 
 // ---------- Apply (POST, then redirect back so a refresh does not apply it twice) ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -24,8 +26,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       [$category, $value, $per, $scope] = $input;
       try {
         $done = item_values_apply($category, $value, $per, $scope, $fishnetUser->get_id());
-        header('Location: itemValues.php?' . http_build_query(['applied' => $category, 'n' => $done['updated'], 'skipped' => $done['skipped']]));
-        exit;
+        if (!empty($done['too_large'])) {
+          http_response_code(422);
+          $error = 'That value is too large: value times an item\'s count or weight would be over $9,999,999,999.99. Nothing was changed.';
+        } else {
+          header('Location: itemValues.php?' . http_build_query(['applied' => $category, 'n' => $done['updated'], 'skipped' => $done['skipped']]), true, 303);
+          exit;
+        }
       } catch (mysqli_sql_exception $e) {
         error_log('itemValues.php apply: ' . $e->getMessage());
         http_response_code(500);
