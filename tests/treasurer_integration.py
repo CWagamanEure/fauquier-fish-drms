@@ -116,6 +116,14 @@ switch ($req['action']) {
     case 'tiles':
         $out = donations_tiles();
         break;
+    case 'added_expenses':
+        // Rows saved through addExpense.php by this suite (UF2-168): payee starts with "Add <marker>".
+        $out = $run("SELECT expense_date, payee, category, campaign_id, amount, notes, recorded_by FROM expenses
+                      WHERE payee LIKE CONCAT('Add ', ?, '%') ORDER BY id", 's', $req['marker']);
+        break;
+    case 'delete_added_expenses':
+        $run("DELETE FROM expenses WHERE payee LIKE CONCAT('Add ', ?, '%')", 's', $req['marker']);
+        break;
     case 'window_check':
         $out = (int) $run("SELECT (SELECT COUNT(*) FROM donations WHERE donation_date BETWEEN '1902-01-01' AND '1902-12-31')
                                 + (SELECT COUNT(*) FROM expenses WHERE expense_date BETWEEN '1902-01-01' AND '1902-12-31') AS n")[0]['n'];
@@ -177,11 +185,13 @@ class TreasurerTests(unittest.TestCase):
         cls.users = {role: {"id": f"{prefix}_{role}", "name": f"Treasurer test {role}", "first": "Treas",
                             "last": role.capitalize(), "password": "Trs9!" + secrets.token_hex(8), "role": "staff",
                             "status": "active"}
-                     for role in ("staff", "nodonations")}
+                     for role in ("staff", "nodonations", "editonly")}
         cls.users["viewer"] = dict(cls.users["staff"], id=f"{prefix}_viewer", role="viewer", last="Viewer")
         fixture("users_create", users=list(cls.users.values()))
         cls.addClassCleanup(fixture, "users_delete", users=list(cls.users.values()))
         fixture("permission", user_id=cls.users["nodonations"]["id"], area="donations", can_view=0, can_edit=0, can_delete=0)
+        # Donations edit without view (UF2-168): must not reach the add-expense form.
+        fixture("permission", user_id=cls.users["editonly"]["id"], area="donations", can_view=0, can_edit=1, can_delete=0)
         cls.marker = "Tr" + secrets.token_hex(5)
         cls.fund = "Fund " + cls.marker
         cls.ids = fixture("setup", marker=cls.marker, xss=XSS, fund=cls.fund)
@@ -321,6 +331,78 @@ class TreasurerTests(unittest.TestCase):
         body = self.page(self.login(), RANGE)
         self.assertNotIn(XSS, body)
         self.assertIn(html.escape(XSS, quote=True), body)
+
+
+    # ---- UF2-168: the add-expense form ----
+
+    def expense_form(self, **overrides):
+        form = {"expense_date": "1902-05-07", "payee": f"Add {self.marker} Food Bank", "amount": "$1,250.50",
+                "category": "food", "campaign_id": str(self.ids["funded"]), "notes": "Invoice <b>77</b>"}
+        form.update(overrides)
+        return form
+
+    def post_expense(self, browser, form):
+        token = browser.token("addExpense.php")
+        return browser.request("addExpense.php", {"csrf_token": token, **form})
+
+    def test_add_expense_saves_and_shows_on_its_month(self):
+        self.addCleanup(fixture, "delete_added_expenses", marker=self.marker)
+        staff = self.login()
+        self.assertIn('href="addExpense.php"', self.page(staff))
+        status, headers, _ = self.post_expense(staff, self.expense_form())
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["Location"], "treasurer.php?from=1902-05-01&to=1902-05-31&expense=added")
+        rows = fixture("added_expenses", marker=self.marker)
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row["expense_date"], row["category"], row["campaign_id"], row["amount"], row["notes"], row["recorded_by"]),
+                         ("1902-05-07", "food", self.ids["funded"], "1250.50", "Invoice <b>77</b>", self.users["staff"]["id"]))
+        body = self.page(staff, "from=1902-05-01&to=1902-05-31&expense=added")
+        self.assertIn("Expense saved.", body)
+        self.assertEqual(cards(body)["out"], 1250.50)
+        row = next(r for r in log_rows(body) if r["who"] == f"Add {self.marker} Food Bank")
+        self.assertEqual((row["date"], row["amount"]), ("May 7", -1250.50))
+        self.assertIn("Food purchases", row["detail"])
+        # No campaign: General Fund, campaign_id NULL.
+        status, _, _ = self.post_expense(staff, self.expense_form(payee=f"Add {self.marker} Bank", amount="12", campaign_id="", notes=""))
+        self.assertEqual(status, 303)
+        last = fixture("added_expenses", marker=self.marker)[-1]
+        self.assertEqual((last["campaign_id"], last["amount"], last["notes"]), (None, "12.00", None))
+
+    def test_add_expense_rejects_bad_input(self):
+        self.addCleanup(fixture, "delete_added_expenses", marker=self.marker)
+        staff = self.login()
+        bad = {"future date": {"expense_date": "2999-01-01"}, "invalid date": {"expense_date": "1902-02-30"},
+               "blank payee": {"payee": "   "}, "zero": {"amount": "0"}, "negative": {"amount": "-5"},
+               "three decimals": {"amount": "1.234"}, "misplaced comma": {"amount": "1,25"},
+               "unknown category": {"category": "hack"}, "unknown campaign": {"campaign_id": "999999999"},
+               "malformed campaign": {"campaign_id": str(self.ids["funded"]) + "x"}, "long notes": {"notes": "x" * 2001}}
+        for label, override in bad.items():
+            with self.subTest(label):
+                status, _, body = self.post_expense(staff, self.expense_form(**override))
+                self.assertEqual(status, 422)
+                self.assertIn('class="form-errors"', body)
+                assert_no_php_errors_in(self, body)
+        self.assertEqual(fixture("added_expenses", marker=self.marker), [])
+
+    def test_add_expense_gates(self):
+        self.addCleanup(fixture, "delete_added_expenses", marker=self.marker)
+        status, headers, _ = Browser().request("addExpense.php")
+        self.assertEqual((status, headers["Location"]), (303, "/login.php"))
+        for role in ("viewer", "editonly", "nodonations"):
+            with self.subTest(role=role):
+                browser = self.login(role)
+                self.assertNotIn('href="addExpense.php"', browser.request("treasurer.php")[2])
+                status, _, body = browser.request("addExpense.php")
+                self.assertEqual(status, 200)
+                self.assertIn("Your account cannot record expenses.", body)
+                status, _, _ = self.post_expense(browser, self.expense_form(payee=f"Add {self.marker} {role}"))
+                self.assertEqual(status, 403)
+        status, _, _ = self.login().request("addExpense.php", self.expense_form(payee=f"Add {self.marker} no token"))
+        self.assertEqual(status, 403)
+        # Edit-only accounts must not be told an expense is "in the log below" that they cannot see.
+        self.assertNotIn("Expense saved.", self.login("editonly").request("treasurer.php?expense=added")[2])
+        self.assertEqual(fixture("added_expenses", marker=self.marker), [])
 
 
 if __name__ == "__main__":
