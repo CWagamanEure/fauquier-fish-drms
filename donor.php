@@ -90,7 +90,8 @@ fishnet_open('Donors', 'donor', 'donor.css');
             </thead>
             <tbody>
               <?php foreach ($donors as $d): ?>
-              <tr>
+              <!-- the whole row opens the donor's profile (UF2-101, js/rowLink.js); "Select" stays for keyboard users -->
+              <tr class="row-link" data-href="donorProfile.php?id=<?= (int)$d['id'] ?>">
                 <td><span class="initials <?= $colors[$d['id'] % 4] ?>"><?= h(initials($d['name'])) ?></span><strong><?= h($d['name']) ?></strong></td>
                 <td><?= h($d['type']) ?></td>
                 <td><?= h($d['contact']) ?></td>
@@ -119,5 +120,6 @@ fishnet_open('Donors', 'donor', 'donor.css');
         </div>
       </section>
     <script src="js/liveFilter.js"></script>
+    <script src="js/rowLink.js"></script>
 
 <?php fishnet_close(); ?>
