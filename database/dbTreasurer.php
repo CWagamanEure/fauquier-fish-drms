@@ -12,6 +12,17 @@ require_once __DIR__ . '/dbDonations.php';   // DONATION_PAYMENT_LABELS, DONOR_A
 const TREASURER_GENERAL_FUND = 'General Fund';
 const TREASURER_SHOW = ['all', 'donations', 'expenses'];
 const TREASURER_SPANS = [3, 5];
+// Expense categories for the add-expense form (UF2-168). expenses.category stores the key; older rows with
+// any other text still show, with underscores turned into spaces.
+const TREASURER_EXPENSE_CATEGORIES = [
+    'food'              => 'Food purchases',
+    'client_assistance' => 'Client assistance (rent, utilities, medicine)',
+    'rent_utilities'    => 'FISH rent & utilities',
+    'supplies'          => 'Supplies & equipment',
+    'fees'              => 'Bank & platform fees',
+    'other'             => 'Other',
+];
+const TREASURER_MONEY_PATTERN = '/^\d{1,10}(\.\d{1,2})?$/';   // 12.50, no $ or commas (DECIMAL(12,2))
 // The fund label of a row joined to its campaign as `e` (bound, never interpolated from input).
 const TREASURER_FUND_SQL = "COALESCE(NULLIF(TRIM(e.fund), ''), '" . TREASURER_GENERAL_FUND . "')";
 
@@ -88,7 +99,7 @@ function treasurer_detail($kind, $method, $check, $campaign) {
         $check = trim((string) $check);
         if ($check !== '') { $parts[0] = trim($parts[0] . ' #' . $check); }
     } else {
-        $parts = [str_replace('_', ' ', ucfirst((string) $method))];
+        $parts = [TREASURER_EXPENSE_CATEGORIES[$method] ?? str_replace('_', ' ', ucfirst((string) $method))];
     }
     $campaign = trim((string) $campaign);
     if ($campaign !== '') { $parts[] = $campaign; }
@@ -163,4 +174,78 @@ function treasurer_years($span, $fund, $thisYear = null) {
         }
     }
     return array_values($years);
+}
+
+// ---------- Add an expense (UF2-168) ----------
+
+// Every campaign for the form's Campaign select, A-Z: [id => 'Name (Fund)'] (the fund only when it has one).
+// Completed campaigns are listed too, because bills for a finished drive can arrive later.
+function treasurer_expense_campaigns() {
+    $options = [];
+    foreach (treasurer_query("SELECT id, name, TRIM(COALESCE(fund, '')) AS fund FROM dbevents ORDER BY name, id", '', []) as $r) {
+        $options[(int) $r['id']] = $r['fund'] !== '' ? $r['name'] . ' (' . $r['fund'] . ')' : $r['name'];
+    }
+    return $options;
+}
+
+// Blank form values; date defaults to today.
+function treasurer_expense_defaults() {
+    return ['expense_date' => date('Y-m-d'), 'payee' => '', 'amount' => '', 'category' => '', 'campaign_id' => '', 'notes' => ''];
+}
+
+// Trimmed form values from POST (anything that is not a string becomes '').
+function treasurer_expense_from_post(array $post) {
+    $form = treasurer_expense_defaults();
+    foreach ($form as $key => $unused) {
+        $form[$key] = is_string($post[$key] ?? null) ? trim($post[$key]) : '';
+    }
+    $form['amount'] = str_replace(['$', ','], '', $form['amount']);   // "$1,250.00" -> "1250.00"
+    return $form;
+}
+
+// A list of messages, empty when the form can be saved. $campaigns is treasurer_expense_campaigns().
+function treasurer_expense_errors(array $form, array $campaigns) {
+    $errors = [];
+    if (!treasurer_valid_date($form['expense_date'])) {
+        $errors[] = 'Enter the date the expense was paid.';
+    } elseif ($form['expense_date'] > date('Y-m-d')) {
+        $errors[] = 'The date cannot be in the future.';
+    }
+    if ($form['payee'] === '') {
+        $errors[] = 'Enter who was paid.';
+    } elseif (mb_strlen($form['payee']) > 255) {
+        $errors[] = 'Keep "Paid to" under 255 characters.';
+    }
+    if (!preg_match(TREASURER_MONEY_PATTERN, $form['amount']) || (float) $form['amount'] <= 0) {
+        $errors[] = 'Enter an amount more than $0, like 125.00.';
+    }
+    if (!isset(TREASURER_EXPENSE_CATEGORIES[$form['category']])) {
+        $errors[] = 'Choose a category.';
+    }
+    if ($form['campaign_id'] !== '' && !isset($campaigns[(int) $form['campaign_id']])) {
+        $errors[] = 'Choose a campaign from the list, or No campaign.';
+    }
+    if (mb_strlen($form['notes']) > 2000) {
+        $errors[] = 'Keep notes under 2,000 characters.';
+    }
+    return $errors;
+}
+
+// Insert one checked expense. Returns the new id.
+function treasurer_add_expense(array $form, $userId) {
+    $campaign = $form['campaign_id'] === '' ? null : (int) $form['campaign_id'];
+    $notes = $form['notes'] === '' ? null : $form['notes'];
+    $con = connect();
+    try {
+        $stmt = $con->prepare('INSERT INTO expenses (expense_date, payee, category, campaign_id, amount, notes, recorded_by)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->bind_param('sssisss', $form['expense_date'], $form['payee'], $form['category'], $campaign,
+                          $form['amount'], $notes, $userId);
+        $stmt->execute();
+        $id = $con->insert_id;
+        $stmt->close();
+    } finally {
+        mysqli_close($con);
+    }
+    return $id;
 }
