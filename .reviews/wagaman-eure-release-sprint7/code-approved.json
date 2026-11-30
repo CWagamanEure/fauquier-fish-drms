@@ -1,0 +1,38 @@
+{
+ "mode": "code",
+ "subject": "wagaman-eure-release-sprint7",
+ "round": 1,
+ "approved": true,
+ "reviewed_commit": "3fc3621e9f6618561e039a9b573a71630c6588e0",
+ "tree": "3a0004ce7a12be7cc691448adf717b6a855022ccca8948a5ddbb1a28124125df",
+ "auditors": [
+  {
+   "auditor": "security",
+   "approve": true,
+   "finding_count": 3
+  },
+  {
+   "auditor": "data",
+   "approve": true,
+   "finding_count": 3
+  },
+  {
+   "auditor": "correctness",
+   "approve": true,
+   "finding_count": 3
+  },
+  {
+   "auditor": "verification",
+   "approve": true,
+   "finding_count": 4
+  }
+ ],
+ "findings_by_severity": {
+  "medium": 5,
+  "low": 7,
+  "high": 1
+ },
+ "findings_by_status": {
+  "reported": 13
+ }
+}
