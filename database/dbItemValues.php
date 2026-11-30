@@ -7,6 +7,7 @@ require_once __DIR__ . '/dbDonations.php';   // DONATION_CATEGORY_LABELS, DONATI
 
 const ITEM_VALUE_PER = ['item' => 'item', 'lb' => 'lb'];
 const ITEM_VALUE_SCOPES = ['blank' => 'Only blank ones', 'all' => 'All items'];
+const ITEM_VALUE_COLUMN_MAX = '9999999999.99';   // largest non_cash_donations.estimated_value, DECIMAL(12,2)
 
 // One row per category, in DONATION_CATEGORY_LABELS order:
 // [key => ['label', 'items' (gift rows), 'blank' (rows with no estimated value), 'value' (null if never set), 'per']].
@@ -53,25 +54,43 @@ function item_values_read_post(array $post) {
 // Save the category's value and write estimated_value = value x quantity (per item) or value x weight_lbs
 // (per lb) on its gifts, in one transaction. scope 'blank' only fills gifts with no estimated value yet.
 // Gifts with no weight (recorded before UF2-124) are skipped when the value is per lb.
-// Returns ['updated' => n, 'skipped' => n].
+// The value is cast to DECIMAL in SQL so the multiplication and ROUND are exact (a string bind alone would make
+// MariaDB multiply in DOUBLE and round some half cents down, e.g. 1.25 x 2.50 = 3.12).
+// Returns ['updated' => gifts written (matched, even if the value was already the same), 'skipped' => n],
+// or ['too_large' => true] when value x the largest quantity/weight would not fit estimated_value DECIMAL(12,2);
+// nothing is saved in that case.
 function item_values_apply($category, $value, $per, $scope, $userId) {
+    // The column names below are fixed text chosen by $per, which was checked against ITEM_VALUE_PER.
+    $measure = $per === 'lb' ? 'weight_lbs' : 'quantity';
+    $blankOnly = $scope === 'blank' ? ' AND estimated_value IS NULL' : '';
     $con = connect();
     $con->begin_transaction();
     try {
-        $stmt = $con->prepare('INSERT INTO non_cash_category_values (category, value, per, updated_by) VALUES (?, ?, ?, ?)
-                               ON DUPLICATE KEY UPDATE value = VALUES(value), per = VALUES(per), updated_by = VALUES(updated_by)');
-        $stmt->bind_param('ssss', $category, $value, $per, $userId);
-        $stmt->execute();
-        $stmt->close();
-
-        // The column names below are fixed text chosen by $per, which was checked against ITEM_VALUE_PER.
-        $measure = $per === 'lb' ? 'weight_lbs' : 'quantity';
-        $blankOnly = $scope === 'blank' ? ' AND estimated_value IS NULL' : '';
-        $stmt = $con->prepare("UPDATE non_cash_donations SET estimated_value = ROUND(? * $measure, 2)
+        $stmt = $con->prepare("SELECT COUNT(*) AS n,
+                                      COALESCE(CAST(? AS DECIMAL(12,2)) * MAX($measure) > " . ITEM_VALUE_COLUMN_MAX . ", 0) AS too_large
+                                 FROM non_cash_donations
                                 WHERE category = ? AND $measure IS NOT NULL$blankOnly");
         $stmt->bind_param('ss', $value, $category);
         $stmt->execute();
-        $updated = $stmt->affected_rows;
+        $check = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ((int) $check['too_large'] === 1) {
+            $con->rollback();
+            mysqli_close($con);
+            return ['too_large' => true];
+        }
+        $updated = (int) $check['n'];
+
+        $stmt = $con->prepare('INSERT INTO non_cash_category_values (category, value, per, updated_by) VALUES (?, ?, ?, ?)
+                               ON DUPLICATE KEY UPDATE value = ?, per = ?, updated_by = ?');
+        $stmt->bind_param('sssssss', $category, $value, $per, $userId, $value, $per, $userId);
+        $stmt->execute();
+        $stmt->close();
+
+        $stmt = $con->prepare("UPDATE non_cash_donations SET estimated_value = ROUND(CAST(? AS DECIMAL(12,2)) * $measure, 2)
+                                WHERE category = ? AND $measure IS NOT NULL$blankOnly");
+        $stmt->bind_param('ss', $value, $category);
+        $stmt->execute();
         $stmt->close();
 
         $skipped = 0;
