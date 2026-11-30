@@ -3,6 +3,7 @@
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbinfo.php';
+require_once 'database/dbUsers.php';   // user_role_label() for the welcome row (UF2-169)
 
 // ---------- This month's numbers for the three stat cards ----------
 // The month is the server's current month (America/New_York, set by the layout). Ranges are
@@ -72,15 +73,20 @@ function dash_compare_line($change, $what) {
        . abs($change) . '% from ' . h($what) . '</p>';
 }
 $lastMonthShort = $lmStart->format('M');
+
+// Welcome row (UF2-169): the signed-in user's first name and role, not a hard-coded "Charity".
+// Falls back to the full name, then to no name at all, so an account with blank names still reads well.
+$welcomeName = trim((string) $fishnetUser->get_first_name());
+if ($welcomeName === '') { $welcomeName = trim((string) $fishnetUser->get_name()); }
+$welcomeRole = user_role_label($fishnetUser->get_role());
 fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
 ?>
 <!-- Html Section -->
       <section class="welcome-row">
         <div>
-          <!-- needs connection to what the role of user is -->
-          <p class="role">Administrator</p>
-          <!-- need connection to what the users name is -->
-          <h1>Welcome back, Charity!</h1>
+          <!-- the signed-in user's role and first name (UF2-169) -->
+          <p class="role"><?= h($welcomeRole) ?></p>
+          <h1>Welcome back<?= $welcomeName !== '' ? ', ' . h($welcomeName) : '' ?>!</h1>
         </div>
         <div class="actions">
           <!-- link to add a new donation (same gate as addDonation.php) -->
