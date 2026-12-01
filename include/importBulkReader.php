@@ -4,10 +4,28 @@
 require_once __DIR__ . '/importReader.php';
 require_once __DIR__ . '/importSources.php';
 
+/** 0 -> A, 25 -> Z, 26 -> AA. */
+function import_column_letter($i) {
+    $s = '';
+    for ($i = (int) $i; $i >= 0; $i = intdiv($i, 26) - 1) { $s = chr(65 + $i % 26) . $s; }
+    return $s;
+}
+
 /** One grid (list of rows of cells) -> ['headers' => [...], 'rows' => [rowNumber => [heading => text]], 'error' => null|string]. */
 function import_grid_to_rows(array $grid, $maxRows) {
     if (!$grid) { return ['headers' => [], 'rows' => [], 'error' => null]; }
-    $headers = array_map(function ($h) { return trim((string) $h); }, array_shift($grid));
+    $headers = array_map(function ($h) {
+        $h = trim((string) $h);
+        return preg_replace('/^\xEF\xBB\xBF/', '', $h);
+    }, array_shift($grid));
+    // A column with data but no heading (a report's group label, a type column) is kept as "Column B" and so on;
+    // an empty one stays unnamed and is ignored.
+    foreach ($headers as $i => $h) {
+        if ($h !== '') { continue; }
+        foreach ($grid as $cells) {
+            if (trim((string) ($cells[$i] ?? '')) !== '') { $headers[$i] = 'Column ' . import_column_letter($i); break; }
+        }
+    }
     $rows = [];
     $n = 1;
     foreach ($grid as $cells) {
@@ -15,7 +33,8 @@ function import_grid_to_rows(array $grid, $maxRows) {
         $row = [];
         foreach ($headers as $i => $h) {
             if ($h === '') { continue; }
-            $row[$h] = trim((string) ($cells[$i] ?? ''));
+            $v = trim((string) ($cells[$i] ?? ''));
+            if (!isset($row[$h]) || $row[$h] === '') { $row[$h] = $v; }   // a heading used twice keeps its first non-empty value
         }
         if (implode('', $row) === '') { continue; }
         if (count($rows) >= $maxRows) { return ['headers' => $headers, 'rows' => [], 'error' => 'has more than ' . $maxRows . ' rows']; }

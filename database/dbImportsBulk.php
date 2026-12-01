@@ -113,7 +113,8 @@ function bulk_pending_donor_rule($type, array $cells, array $r, array $pending) 
     if ($cols === null) { return $r; }
     $email = strtolower($cells[$cols[0]]);
     $name = bulk_person_name(false, $cells[$cols[1]], $cells[$cols[2]], '');
-    $hit = $email !== '' ? isset($pending['email'][$email]) : ($name !== '' && isset($pending['name'][$name]));
+    $org = $type === 'cash' ? bulk_person_name(true, '', '', $cells['Donor organization']) : '';
+    $hit = $email !== '' ? isset($pending['email'][$email]) : ($org !== '' ? isset($pending['name'][$org]) : ($name !== '' && isset($pending['name'][$name])));
     if (!$hit) { return $r; }
     $r['status'] = 'ready'; $r['errors'] = [];
     return $r;

@@ -46,6 +46,9 @@ function import_source_register(array $source) {
 
 /** Registered at load: one file per supported site. */
 require_once __DIR__ . '/importSources/mightycause_donations.php';
+require_once __DIR__ . '/importSources/treasurer.php';
+require_once __DIR__ . '/importSources/mightycause_donors.php';
+require_once __DIR__ . '/importSources/benevity.php';
 
 function import_source_label($key) {
     return import_sources()[$key]['label'] ?? (string) $key;

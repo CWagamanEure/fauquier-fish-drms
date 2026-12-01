@@ -27,7 +27,7 @@ const IMPORT_TYPES = [
     'Fee' => [false, ''], 'Payment method' => [true, 'check'], 'Platform' => [true, 'in_person'], 'Check number' => [false, '1042'],
     'Deposit date' => [false, '10/16/2026'], 'Campaign' => [false, 'Thanksgiving Drive'], 'In honor of' => [false, ''],
     'Send receipt' => [false, 'Yes'], 'Reason / notes' => [false, 'Annual gift'],
-    'Source' => [false, ''], 'Source ID' => [false, '']]],   // optional: the site a gift came from and its id there (migration 020)
+    'Source' => [false, ''], 'Source ID' => [false, ''], 'Donor organization' => [false, '']]],   // optional: the site a gift came from and its id there (migration 020)
   'noncash' => ['label' => 'Non-cash donations', 'columns' => [
     'Date received' => [true, '10/20/2026'], 'Donor email' => [false, 'jane.smith@example.com'], 'Donor ID' => [false, ''],
     'Donor first name' => [false, 'Jane'], 'Donor last name' => [false, 'Smith'], 'Item description' => [true, 'Canned green beans'],
@@ -143,8 +143,8 @@ function import_enum($s) {
  * Returns [id, error]. A row with no donor details at all returns [null, null] (the caller decides whether
  * that means anonymous or an error).
  */
-function import_find_donor($idText, $email, $first, $last) {
-    if ($idText === '' && $email === '' && $first === '' && $last === '') { return [null, null]; }
+function import_find_donor($idText, $email, $first, $last, $org = '') {
+    if ($idText === '' && $email === '' && $first === '' && $last === '' && $org === '') { return [null, null]; }
     $con = connect();
     try {
         if ($idText !== '') {
@@ -156,6 +156,10 @@ function import_find_donor($idText, $email, $first, $last) {
             $stmt = $con->prepare('SELECT id FROM donors WHERE LOWER(email) = LOWER(?) AND is_active = 1 AND id <> ?');
             $anon = DONOR_ANONYMOUS_ID;
             $stmt->bind_param('si', $email, $anon);
+        } elseif ($org !== '') {   // an organization or foundation given by name (cash gifts only)
+            $stmt = $con->prepare("SELECT id FROM donors WHERE LOWER(org_name) = LOWER(?) AND donor_type IN ('organization', 'foundation') AND is_active = 1 AND id <> ?");
+            $anon = DONOR_ANONYMOUS_ID;
+            $stmt->bind_param('si', $org, $anon);
         } else {
             if ($first === '' || $last === '') { return [null, 'Give the donor\'s email, Donor ID, or both first and last name.']; }
             $stmt = $con->prepare('SELECT id FROM donors WHERE LOWER(`first`) = LOWER(?) AND LOWER(`last`) = LOWER(?) AND is_active = 1 AND id <> ?');
@@ -168,7 +172,7 @@ function import_find_donor($idText, $email, $first, $last) {
     } finally {
         mysqli_close($con);
     }
-    $who = $idText !== '' ? "Donor ID $idText" : ($email !== '' ? $email : "$first $last");
+    $who = $idText !== '' ? "Donor ID $idText" : ($email !== '' ? $email : ($org !== '' ? $org : "$first $last"));
     if (!$ids) { return [null, "No active donor found for $who. Add the donor first, or check the spelling."]; }
     if (count($ids) > 1) { return [null, "More than one donor matches $who. Add their Donor ID or email."]; }
     return [$ids[0], null];
@@ -231,7 +235,7 @@ function import_check_row($type, array $cells, array &$seen, $rowNo = '?') {
         $emailCol = $type === 'volunteer' ? 'Volunteer email' : 'Donor email';
         $firstCol = in_array($type, ['cash', 'noncash'], true) ? 'Donor first name' : 'First name';
         $lastCol = in_array($type, ['cash', 'noncash'], true) ? 'Donor last name' : 'Last name';
-        [$donorId, $donorError] = import_find_donor($cells['Donor ID'], $cells[$emailCol], $cells[$firstCol], $cells[$lastCol]);
+        [$donorId, $donorError] = import_find_donor($cells['Donor ID'], $cells[$emailCol], $cells[$firstCol], $cells[$lastCol], $type === 'cash' ? $cells['Donor organization'] : '');
         if ($donorError) { $errors[] = $donorError; }
         $anonymous = $donorId === null && $donorError === null;
         if ($anonymous && !in_array($type, ['cash', 'noncash'], true)) {
