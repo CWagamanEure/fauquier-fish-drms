@@ -173,7 +173,7 @@ opt-out rules and permission gates, on gifts and hours entries dated in 1901 (on
 30 months ago (for giving status and the LYBUNT and SYBUNT list, including a Do not contact, a deactivated and an organization donor), and donors that it creates and removes itself. `make test-treasurer` (after
 `make seed-demo`) runs `tests/treasurer_integration.py`: the Treasurer log of cash donations and expenses, the
 Money in / Money out / Net / Entries cards, the fund and show filters, date fallback, the year chart and the
-permission gate, on donors, campaigns, gifts and expenses dated in 1903 (or today, asserted as a change) that it
+permission gate, plus the add-expense form (UF2-168: saving, validation, the view+edit gate and the form token), on donors, campaigns, gifts and expenses dated in 1903 (or today, asserted as a change) that it
 creates and removes itself. Run them only against a local development database.
 `make test-outreach` runs `tests/outreach_integration.py` (outreach posts: channels with one link each, posted-by, active campaigns, photo upload, replace and remove with its private download, the list's search, filters, sorting and date range, updating results, and delete).
 

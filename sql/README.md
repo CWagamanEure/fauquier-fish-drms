@@ -98,8 +98,10 @@ Rules for saving and showing `donor_contacts` (UF2-130):
 
 ## Expenses (019_expenses, UF2-165)
 
-`expenses` holds money out for the Treasurer page: `expense_date`, `payee`, `category` (free text until the
-add-expense form, UF2-168, fixes the list), optional `campaign_id` (`dbevents.id`, `ON DELETE RESTRICT` like `donations.eventID`),
+`expenses` holds money out for the Treasurer page: `expense_date`, `payee`, `category` (a key from
+`TREASURER_EXPENSE_CATEGORIES` in `database/dbTreasurer.php`, written by the add-expense form, UF2-168: `food`,
+`client_assistance`, `rent_utilities`, `supplies`, `fees`, `other`; the column stays `VARCHAR(64)`, a row with any
+other text still shows with underscores turned into spaces, and the list may change after FISH reviews it), optional `campaign_id` (`dbevents.id`, `ON DELETE RESTRICT` like `donations.eventID`),
 `amount` (`DECIMAL(12,2)`, `CHECK (amount > 0)`), `notes`, `recorded_by` (`dbpersons.id`) and timestamps.
 
 - The Treasurer page reads it with `database/dbTreasurer.php`. An expense's (and a donation's) fund is its
@@ -108,5 +110,5 @@ add-expense form, UF2-168, fixes the list), optional `campaign_id` (`dbevents.id
   read at display time, so changing a campaign's designation moves its past gifts and expenses with it.
 - Reading needs `fish_can('donations', 'view')`; there is no separate expenses permission area, so every role
   preset (viewer included) sees expenses, as it sees donations. A per-user override hides both.
-- Writes (UF2-168) must carry `auth_csrf_field()`, check donations view and edit (as
-  `fish_can_record_donations()` does), use prepared statements and set `recorded_by` to the signed-in user.
+- Writes (UF2-168) must carry `auth_csrf_field()`, check donations view and edit (`fish_can_record_expenses()`
+  in `include/permissions.php`), use prepared statements and set `recorded_by` to the signed-in user.

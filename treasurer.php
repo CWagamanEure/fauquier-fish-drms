@@ -2,11 +2,13 @@
 // Treasurer: a detailed log of money in (cash donations) and money out (expenses) for a date range and fund,
 // then donations vs expenses year over year (UF2-163..167). Data comes from database/dbTreasurer.php; the
 // fund is the campaign's Fund / designation, General Fund when there is none.
-// Still TODO: "+ Add expense" (UF2-168) and "Download CSV" need their own pages / handlers.
+// "+ Add expense" opens addExpense.php (UF2-168). Still TODO: "Download CSV" needs its own handler.
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbTreasurer.php';
 $canView = fish_can('donations', 'view');   // expenses have no permission area of their own
+$canAddExpense = fish_can_record_expenses();   // same gate addExpense.php uses
+$expenseAdded = fish_str($_GET, 'expense') === 'added';
 
 // ---------- filters (GET, validated) ----------
 // Both dates must be real calendar dates, or the whole range falls back to this month: keeping one half of
@@ -70,11 +72,12 @@ fishnet_open('Treasurer', 'treasurer', ['donor.css', 'forms.css', 'treasurer.css
           <p class="lede">Every dollar in and out, then the big picture</p>
         </div>
         <div class="head-actions">
-          <a href="#" class="btn btn-outline">+ Add expense</a>
+          <?php if ($canAddExpense): ?><a href="addExpense.php" class="btn btn-outline">+ Add expense</a><?php endif; ?>
           <a href="#" class="btn btn-yellow">Download CSV</a>
         </div>
       </section>
 
+      <?php if ($expenseAdded && $canView): ?><div class="notice" role="status">Expense saved. It is in the log below.</div><?php endif; ?>
       <?php if (!$canView): ?>
       <div class="notice" role="status">Your account cannot view donations.</div>
       <?php else: ?>
