@@ -60,7 +60,7 @@ Every change goes through the four-auditor review swarm twice, on the ticket dra
 before it is pushed. `make dev` installs the pre-push hook that guards against pushing unreviewed code;
 a human review is the real control. Two GitHub Actions checks report on every pull request: `record`
 says whether a review-swarm record is present (advisory since 2026-10-20) and `tests`
-(`.github/workflows/ci.yml`) runs the PHP syntax check, `make test-hours`, `make test-campaigns`, `make test-outreach`, `make test-comms`, `make test-exports`, `make test-users`, `make test-donations`, `make test-gate`, and `make test-deploy`, so a PR needs no tooling on the author's machine. Read
+(`.github/workflows/ci.yml`) runs the PHP syntax check, `make test-hours`, `make test-campaigns`, `make test-outreach`, `make test-comms`, `make test-exports`, `make test-treasurer`, `make test-users`, `make test-donations`, `make test-gate`, and `make test-deploy`, so a PR needs no tooling on the author's machine. Read
 `docs/process/change-review-process.md` before starting work.
 
 ## Database migrations
@@ -170,7 +170,11 @@ the permission gates, on donors, campaigns and users it creates and removes itse
 CSVs, the volunteer hours CSV (UF2-138), the donor emails CSV (UF2-132), the donor list CSV (UF2-136), the donor
 totals CSV (UF2-135), the tax receipts CSV (UF2-137) and the LYBUNT and SYBUNT contact list (UF2-139) from Data & Imports: date ranges, columns, formula escaping, error redirects, the emails export's
 opt-out rules and permission gates, on gifts and hours entries dated in 1901 (one on 1900-12-31; setup refuses to run if anything it did not make is dated 1900-12-31..1902-12-31 or 1900-01-01..02), six donors with gifts dated 6, 18 or
-30 months ago (for giving status and the LYBUNT and SYBUNT list, including a Do not contact, a deactivated and an organization donor), and donors that it creates and removes itself. Run them only against a local development database.
+30 months ago (for giving status and the LYBUNT and SYBUNT list, including a Do not contact, a deactivated and an organization donor), and donors that it creates and removes itself. `make test-treasurer` (after
+`make seed-demo`) runs `tests/treasurer_integration.py`: the Treasurer log of cash donations and expenses, the
+Money in / Money out / Net / Entries cards, the fund and show filters, date fallback, the year chart and the
+permission gate, on donors, campaigns, gifts and expenses dated in 1903 (or today, asserted as a change) that it
+creates and removes itself. Run them only against a local development database.
 `make test-outreach` runs `tests/outreach_integration.py` (outreach posts: channels with one link each, posted-by, active campaigns, photo upload, replace and remove with its private download, the list's search, filters, sorting and date range, updating results, and delete).
 
 ## Purpose

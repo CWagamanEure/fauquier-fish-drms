@@ -3,6 +3,8 @@
 # scripts/deploy-schema-guard.sh blocks a deploy while sql/migrations has a file not listed here.
 # See docs/deploy-siteground.md. 001-014 were confirmed against the live schema on 2026-11-11.
 # 015-018 were applied by hand (MySQL 8 port) on 2026-11-16 02:03 UTC; see the pull request for the SQL.
+# 019_expenses.sql (its CREATE TABLE as written, no MySQL 8 port needed) and 019_drop_unused_casa_tables.sql
+# were applied through phpMyAdmin on 2026-11-30 UTC; the pull request has the times, the SQL and the checks.
 # This file, not the schema_migrations table on the server, is the record for production.
 001_users_and_permissions.sql
 002_donations_cash_fields.sql
@@ -22,3 +24,5 @@
 016_outreach.sql
 017_outreach_channel_links.sql
 018_import_batches.sql
+019_drop_unused_casa_tables.sql
+019_expenses.sql
