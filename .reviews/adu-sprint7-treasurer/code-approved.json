@@ -1,11 +1,11 @@
 {
  "mode": "code",
  "subject": "adu-sprint7-treasurer",
- "round": 2,
+ "round": 4,
  "approved": true,
- "reviewed_commit": "2b3e3885ae508db28c6d7b89ddff785ea0d47285",
- "tree": "ee0f768758928a23344116fcc5db2895f1b5a9156ea34f7b0136e0a20612d4cd",
+ "reviewed_commit": "8ecf82769fff1c5ba3531e36d80c8eb2eeb90c7d",
  "runner": "Agent tool (Workflow tool unavailable); prompts from .claude/workflows/review-swarm.js",
+ "tree": "7e232d3194f01881c9ec47ca79fd01d833dc17ab0c70dadd37b6a449ab7b914e",
  "auditors": [
   {
    "auditor": "security",
@@ -20,25 +20,20 @@
   {
    "auditor": "correctness",
    "approve": true,
-   "finding_count": 0
+   "finding_count": 1
   },
   {
    "auditor": "verification",
    "approve": true,
-   "finding_count": 1
+   "finding_count": 0
   }
  ],
- "counts": {
-  "by_severity": {
-   "critical": 0,
-   "high": 0,
-   "medium": 0,
-   "low": 1
-  },
-  "by_status": {
-   "reported": 1,
-   "confirmed": 0,
-   "disputed": 0
+ "findings": [
+  {
+   "auditor": "correctness",
+   "severity": "low",
+   "title": "database/dbTreasurer.php header comment still says 'migration 019'",
+   "status": "reported"
   }
- }
+ ]
 }

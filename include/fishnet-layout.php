@@ -88,7 +88,7 @@ function fishnet_open($pageTitle, $activePage, $pageCss = []) {
       <button type="submit" class="logout">Log Out</button>
     </form>
     
-    <a href="viewProfile.php" class="avatar" title="Your profile"><?= htmlspecialchars($initial) ?></a>
+    <span class="avatar" title="Your profile"><?= htmlspecialchars($initial) ?></span>
   </header>
 
   <div class="layout">
