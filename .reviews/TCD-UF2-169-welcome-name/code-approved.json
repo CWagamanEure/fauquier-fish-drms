@@ -1,0 +1,53 @@
+{
+  "mode": "code",
+  "subject": "UF2-169: dashboard greets the signed-in user and shows their role",
+  "round": 2,
+  "approved": true,
+  "reviewed_commit": "8151ce84c71ba1001373cd7fb0e522663b5cd8a4",
+  "tree": "5bafbc52b14703cddf951d7c04b46a483b6d0ba6ffd4f6c9ac037469e1ef1d05",
+  "run_by": "Claude (claude.ai session) at the request of the author, Tristan Chavez-Duran",
+  "run_note": "NOT produced by the /review-swarm Workflow tool (not available to the author). The four auditors were run as separate subagents with the auditor prompts from .claude/workflows/review-swarm.js, by the same Claude session that wrote the code, at the author's request. Round 1 found no critical; its high and medium findings were fixed (see code-round-1-responses.md). Round 2 (this record) found no critical and no high. No skeptic phase ran because no critical was raised. A teammate may re-run /review-swarm code before merging. Round 2 reviewed this branch's changes with the then-current origin/dev merged in locally for testing; the branch diff against dev (git diff origin/dev...) is identical to this commit's.",
+  "auditors": [
+    {
+      "auditor": "security",
+      "approve": true,
+      "finding_count": 0
+    },
+    {
+      "auditor": "data",
+      "approve": true,
+      "finding_count": 0
+    },
+    {
+      "auditor": "correctness",
+      "approve": true,
+      "finding_count": 0
+    },
+    {
+      "auditor": "verification",
+      "approve": true,
+      "finding_count": 2
+    }
+  ],
+  "findings_by_severity": {
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 2
+  },
+  "findings_by_status": {
+    "reported": 2
+  },
+  "previous_rounds": [
+    {
+      "round": 1,
+      "approved": true,
+      "findings_by_severity": {
+        "critical": 0,
+        "high": 0,
+        "medium": 3,
+        "low": 1
+      }
+    }
+  ]
+}

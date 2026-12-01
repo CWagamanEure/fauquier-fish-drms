@@ -230,6 +230,16 @@ class UsersPagesTests(unittest.TestCase):
         self.assertIn("+ Add user", body)
         self.assertIn('href="manageUsers.php"', body)   # sidebar link
 
+    def test_dashboard_welcome_row(self):
+        """UF2-169: the dashboard greets the signed-in user by first name and shows their role, not "Charity"."""
+        for username in ("fish.admin", "fish.manager", "fish.viewer"):
+            with self.subTest(user=username):
+                name, role, _, _ = DEMO[username]
+                _, body = self.get(self.login(username), "dashboard.php")
+                self.assertIn(f'<p class="role">{role}</p>', body)
+                self.assertIn(f"Welcome back, {name.split()[0]}!", body)
+                self.assertNotIn("Charity", body)
+
     def test_access_by_role(self):
         for username in ("fish.staff", "fish.viewer"):
             browser = self.login(username)
