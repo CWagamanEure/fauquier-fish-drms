@@ -141,6 +141,35 @@ switch ($req['action']) {
                             (SELECT COALESCE(SUM(estimated_value), 0) FROM non_cash_donations WHERE campaign_id = ?) AS item_value',
                      'iii', $req['id'], $req['id'], $req['id'])[0];
         break;
+    case 'iv_snapshot':
+        // Item values (UF2-170) rewrite every gift in a category; keep the category's rows and saved value to restore.
+        $out = ['rows' => $run('SELECT id, estimated_value FROM non_cash_donations WHERE category = ?', 's', $req['category']),
+                'saved' => $run('SELECT value, per, updated_by FROM non_cash_category_values WHERE category = ?', 's', $req['category'])[0] ?? null];
+        break;
+    case 'iv_restore':
+        foreach ($req['rows'] as $r) {
+            $run('UPDATE non_cash_donations SET estimated_value = ? WHERE id = ?', 'si', $r['estimated_value'], $r['id']);
+        }
+        $run('DELETE FROM non_cash_category_values WHERE category = ?', 's', $req['category']);
+        if ($req['saved']) {
+            $run('INSERT INTO non_cash_category_values (category, value, per, updated_by) VALUES (?, ?, ?, ?)', 'ssss',
+                 $req['category'], $req['saved']['value'], $req['saved']['per'], $req['saved']['updated_by']);
+        }
+        break;
+    case 'iv_gift':
+        $run("INSERT INTO non_cash_donations (donor_id, date_received, item_description, category, quantity, weight_lbs, estimated_value, intended_use)
+              VALUES (?, CURDATE(), ?, ?, ?, ?, ?, 'Food pantry')", 'issdds',
+             $req['donor'], 'IV ' . $req['marker'], $req['category'], $req['quantity'], $req['weight'], $req['value']);
+        $out = ['id' => (int) $con->insert_id];
+        break;
+    case 'iv_values':
+        $out = [];
+        foreach ($req['ids'] as $id) {
+            $out[] = $run('SELECT estimated_value FROM non_cash_donations WHERE id = ?', 'i', $id)[0]['estimated_value'];
+        }
+        $out = ['values' => $out, 'saved' => $run('SELECT value, per FROM non_cash_category_values WHERE category = ?', 's', $req['category'])[0] ?? null,
+                'max_weight' => $run('SELECT MAX(weight_lbs) AS m FROM non_cash_donations WHERE category = ?', 's', $req['category'])[0]['m']];
+        break;
     case 'seed_check':
         $out = ['demo' => (int) $run("SELECT COUNT(*) AS n FROM donors WHERE notes LIKE '[demo]%'")[0]['n']];
         break;
@@ -743,6 +772,72 @@ class DonationPagesTests(unittest.TestCase):
         self.assertNotIn("newDonor.php", body)
         self.assertIn('href="addDonation.php"', body)
 
+    # ---------- Item values (UF2-170) ----------
+
+    def item_values_setup(self, category="hygiene_products"):
+        """Snapshot the category (restored afterwards) and add this suite's gifts: 12.5 lb / 2.5 lb blank, one with
+        no weight, one already valued at 99.99."""
+        snap = fixture("iv_snapshot", category=category)
+        self.addCleanup(fixture, "iv_restore", category=category, rows=snap["rows"], saved=snap["saved"])
+        gift = lambda q, w, v: fixture("iv_gift", donor=self.ids["donor"], marker=self.marker, category=category,
+                                       quantity=q, weight=w, value=v)["id"]
+        return [gift(3, 12.5, None), gift(1, 2.5, None), gift(2, None, None), gift(4, 1.5, "99.99")]
+
+    def iv_post(self, browser, **data):
+        form = {"category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"}
+        form.update(data)
+        return self.post(browser, "itemValues.php", form, token_from="itemValues.php")
+
+    def test_item_values_apply_per_lb_and_per_item(self):
+        ids = self.item_values_setup()
+        staff = self.login("staff")
+        _, body = self.get(staff, "itemValues.php")
+        self.assertEqual(body.count(">Apply<"), 7)
+        # Per lb, only blank ones: exact DECIMAL half-cent rounding (12.5 x 1.25 = 15.625 -> 15.63; 2.5 x 1.25 = 3.13),
+        # the gift with no weight is skipped and the one already valued is left alone.
+        status, headers, _ = self.iv_post(staff, scope="blank")
+        self.assertEqual(status, 303)
+        self.assertIn("applied=hygiene_products", headers.get("Location", ""))
+        got = fixture("iv_values", category="hygiene_products", ids=ids)
+        self.assertEqual(got["values"], ["15.63", "3.13", None, "99.99"])
+        self.assertEqual(got["saved"], {"value": "1.25", "per": "lb"})
+        _, body = self.get(staff, headers["Location"])
+        self.assertIn("skipped because they have no weight recorded", body)
+        self.assertIn("Current: $1.25 per lb", body)
+        # Per item, all items: every gift is value x quantity, the 99.99 one included.
+        status, headers, _ = self.iv_post(staff, value="2.50", per="item", scope="all")
+        self.assertEqual(status, 303)
+        self.assertEqual(fixture("iv_values", category="hygiene_products", ids=ids)["values"], ["7.50", "2.50", "5.00", "10.00"])
+        # Applying the same value again still reports every matched gift, not 0.
+        _, headers, _ = self.iv_post(staff, value="2.50", per="item", scope="all")
+        self.assertNotIn("&n=0&", headers["Location"] + "&")
+
+    def test_item_values_rejects_bad_input_and_too_large(self):
+        ids = self.item_values_setup()
+        staff = self.login("staff")
+        before = fixture("iv_values", category="hygiene_products", ids=ids)
+        for bad in ({"category": "weapons"}, {"value": "-1"}, {"value": "1.234"}, {"value": "1e3"}, {"per": "kg"}, {"scope": "x"},
+                    {"value": "9999999999.99"}):   # the last one is valid alone but too large times a 12.5 lb gift
+            with self.subTest(bad=bad):
+                status, _, body = self.iv_post(staff, **bad)
+                self.assertEqual(status, 422)
+                self.assertIn('role="alert"', body)
+                self.assertEqual(fixture("iv_values", category="hygiene_products", ids=ids), before)
+
+    def test_item_values_gates(self):
+        ids = self.item_values_setup()
+        before = fixture("iv_values", category="hygiene_products", ids=ids)
+        viewer = self.login("viewer")
+        _, body = self.get(viewer, "itemValues.php")
+        self.assertIn("View only", body)
+        self.assertNotIn(">Apply<", body)
+        for role in ("viewer", "noview"):   # noview has donations edit without view
+            with self.subTest(role=role):
+                status, _, _ = self.iv_post(self.login(role))
+                self.assertEqual(status, 403)
+        status, _, _ = self.login("staff").request("itemValues.php", {"category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"})
+        self.assertEqual(status, 403)   # no form token
+        self.assertEqual(fixture("iv_values", category="hygiene_products", ids=ids), before)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
