@@ -43,7 +43,14 @@ function mcd_convert(array $workbook) {
             $last = mcd_cell($row, 'Donor Last Name');
             $email = strtolower(mcd_cell($row, 'Email'));
             $zip = mcd_cell($row, 'Zip');
-            if (ctype_digit($zip) && strlen($zip) < 5) { $zip = str_pad($zip, 5, '0', STR_PAD_LEFT); }
+            // Excel may return a ZIP code as a decimal even though it is an identifier.
+            if (preg_match('/^\d{1,5}\.0+$/', $zip)) {
+                $zip = substr($zip, 0, strpos($zip, '.'));
+            }
+            // Preserve five-digit ZIP formatting, including leading zeroes where possible.
+            if (ctype_digit($zip) && strlen($zip) < 5) {
+                $zip = str_pad($zip, 5, '0', STR_PAD_LEFT);
+            }
             $anon = strcasecmp(mcd_cell($row, 'Fully Anonymous'), 'Yes') === 0 || strcasecmp($first, 'Anonymous') === 0;
             $date = mcd_cell($row, 'Date');
             $net = (float) import_number(mcd_cell($row, 'Net Cost'));

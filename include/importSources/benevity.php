@@ -80,7 +80,14 @@ function ben_convert(array $workbook) {
                 $donorKey = $email !== '' ? 'e|' . strtolower($email) : 'n|' . strtolower($first . ' ' . $last);
                 $state = strtoupper(ben_cell($row, 'Donor State / Province'));
                 $zip = ben_cell($row, 'Donor Zip / Postal Code');
-                if (ctype_digit($zip) && strlen($zip) < 5) { $zip = str_pad($zip, 5, '0', STR_PAD_LEFT); }
+                // Remove Excel's decimal suffix when the ZIP is stored as a number.
+                if (preg_match('/^(\d+)\.0+$/', $zip, $matches)) {
+                    $zip = $matches[1];
+                }
+                // Preserve leading zeroes for ZIP codes shorter than five digits.
+                if (ctype_digit($zip) && strlen($zip) < 5) {
+                    $zip = str_pad($zip, 5, '0', STR_PAD_LEFT);
+                }
                 $donorCells = [
                     'Donor type' => 'individual', 'First name' => $first, 'Middle name' => '', 'Last name' => $last, 'Organization name' => '',
                     'Organization contact' => '', 'Email' => $email, 'Phone' => '', 'Street' => ben_cell($row, 'Donor Address'),

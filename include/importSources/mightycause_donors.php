@@ -89,8 +89,14 @@ function mdb_convert(array $workbook) {
             if ($type === 'individual' && $first === '' && $last === '' && $org !== '') { $type = 'organization'; }
             $isOrg = $type !== 'individual';
             $zip = mdb_cell($row, 'Zip');
-            if (ctype_digit($zip) && strlen($zip) < 5) { $zip = str_pad($zip, 5, '0', STR_PAD_LEFT); }
-
+            // Remove a decimal suffix from Excel-formatted whole-number ZIP values.
+            if (preg_match('/^(\d+)\.0+$/', $zip, $matches)) {
+                $zip = $matches[1];
+            }
+            // Pad shorter ZIP codes with leading zeroes.
+            if (ctype_digit($zip) && strlen($zip) < 5) {
+                $zip = str_pad($zip, 5, '0', STR_PAD_LEFT);
+            }
             $notes = [];
             if ($typeText !== '') { $notes[] = 'Type: ' . $typeText; }
             if (!$isOrg && $org !== '') { $notes[] = 'Affiliation: ' . $org; }
