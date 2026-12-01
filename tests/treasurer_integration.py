@@ -337,7 +337,7 @@ class TreasurerTests(unittest.TestCase):
     # ---- UF2-168: the add-expense form ----
 
     def expense_form(self, **overrides):
-        form = {"expense_date": "1902-05-07", "payee": f"Add {self.marker} Food Bank", "amount": "$1,250.50",
+        form = {"expense_date": "1903-05-07", "payee": f"Add {self.marker} Food Bank", "amount": "$1,250.50",
                 "category": "food", "campaign_id": str(self.ids["funded"]), "notes": "Invoice <b>77</b>"}
         form.update(overrides)
         return form
@@ -352,13 +352,13 @@ class TreasurerTests(unittest.TestCase):
         self.assertIn('href="addExpense.php"', self.page(staff))
         status, headers, _ = self.post_expense(staff, self.expense_form())
         self.assertEqual(status, 303)
-        self.assertEqual(headers["Location"], "treasurer.php?from=1902-05-01&to=1902-05-31&expense=added")
+        self.assertEqual(headers["Location"], "treasurer.php?from=1903-05-01&to=1903-05-31&expense=added")
         rows = fixture("added_expenses", marker=self.marker)
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual((row["expense_date"], row["category"], row["campaign_id"], row["amount"], row["notes"], row["recorded_by"]),
-                         ("1902-05-07", "food", self.ids["funded"], "1250.50", "Invoice <b>77</b>", self.users["staff"]["id"]))
-        body = self.page(staff, "from=1902-05-01&to=1902-05-31&expense=added")
+                         ("1903-05-07", "food", self.ids["funded"], "1250.50", "Invoice <b>77</b>", self.users["staff"]["id"]))
+        body = self.page(staff, "from=1903-05-01&to=1903-05-31&expense=added")
         self.assertIn("Expense saved.", body)
         self.assertEqual(cards(body)["out"], 1250.50)
         row = next(r for r in log_rows(body) if r["who"] == f"Add {self.marker} Food Bank")
@@ -373,7 +373,7 @@ class TreasurerTests(unittest.TestCase):
     def test_add_expense_rejects_bad_input(self):
         self.addCleanup(fixture, "delete_added_expenses", marker=self.marker)
         staff = self.login()
-        bad = {"future date": {"expense_date": "2999-01-01"}, "invalid date": {"expense_date": "1902-02-30"},
+        bad = {"future date": {"expense_date": "2999-01-01"}, "invalid date": {"expense_date": "1903-02-30"},
                "blank payee": {"payee": "   "}, "zero": {"amount": "0"}, "negative": {"amount": "-5"},
                "three decimals": {"amount": "1.234"}, "misplaced comma": {"amount": "1,25"},
                "unknown category": {"category": "hack"}, "unknown campaign": {"campaign_id": "999999999"},
