@@ -51,7 +51,7 @@ fishnet_open('Import ' . $label, 'imports', ['donor.css', 'forms.css', 'imports.
       <div class="form-success" role="status">Donor added and linked to the row.</div>
       <?php endif; ?>
       <?php if (fish_str($_GET, 'done') !== ''): ?>
-      <div class="form-success" role="status">Imported <?= $counts['imported'] ?> <?= $counts['imported'] === 1 ? 'row' : 'rows' ?>.<?= $counts['error'] + $counts['duplicate'] ? ' The rest are in Needs review below and on Data &amp; Imports.' : '' ?></div>
+      <div class="form-success" role="status">Imported <?= $counts['imported'] ?> <?= $counts['imported'] === 1 ? 'row' : 'rows' ?>.<?= $counts['error'] + $counts['duplicate'] + $counts['review'] ? ' The rest are in Needs review below and on Data &amp; Imports.' : '' ?></div>
       <?php endif; ?>
 
       <?php if ($checked): ?>

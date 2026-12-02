@@ -80,7 +80,8 @@ try {
         if ($batch['status'] !== 'checked') { import_back('importPreview.php', ['id' => $batch['id']]); }
         if ($action === 'cancel') {
             if (!import_batch_cancel((int) $batch['id'])) { import_back('importPreview.php', ['id' => $batch['id']]); }
-            import_back('dataImports.php', ['import_done' => 'cancelled']);
+            $counts = import_batch_counts((int) $batch['id']);
+            import_back('dataImports.php', ['import_done' => 'cancelled', 'kept' => $counts['imported'], 'waiting' => $counts['review']]);
         }
         // Claim the batch so a double-clicked Import (or a resubmit) cannot run the rows twice. The session
         // stays open while the rows are saved (2000 rows at most), so a sign-out waits for it to finish.
@@ -111,32 +112,39 @@ try {
         if (!import_can($batch['import_type'])) { import_forbidden(); }
         $back = fish_str($_POST, 'back') === 'preview' ? ['importPreview.php', ['id' => $batch['id']]] : ['dataImports.php', []];
         if (!in_array($row['status'], ['error', 'duplicate', 'review'], true)) { import_back(...$back); }
-        $matchId = $row['match_id'] === null ? null : (int) $row['match_id'];
+        $fixPage = ['row' => $row['id']] + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : []);
+        // Skip and Discard only change a row still in the status this request read, so a row imported meanwhile stays imported.
         if ($action === 'skip') {
-            if ($row['status'] !== 'review') {
-                import_row_mark((int) $row['id'], 'review', $row['problem'], null, $user, $matchId, $row['dup_key']);
-            }
-            import_back($back[0], $back[1] + ['review' => 'later']);
+            $ok = $row['status'] === 'review' || import_row_move((int) $row['id'], $row['status'], 'review', $user, $row['status']);
+            import_back($back[0], $back[1] + ['review' => $ok ? 'later' : 'failed']);
         }
         if ($action === 'discard') {
-            import_row_mark((int) $row['id'], 'skipped', $row['problem'], null, $user, $matchId, $row['dup_key']);
-            import_back($back[0], $back[1] + ['review' => 'skipped']);
+            $ok = import_row_move((int) $row['id'], $row['status'], 'skipped', $user);
+            import_back($back[0], $back[1] + ['review' => $ok ? 'skipped' : 'failed']);
         }
         if ($action === 'force' && !import_row_is_duplicate($row)) { import_back(...$back); }
         if ($action === 'add_donor') {
-            $fixPage = ['row' => $row['id']] + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : []);
             if (!fish_can('donors', 'edit') || !import_row_needs_donor($batch['import_type'], $row)) { import_back('importFix.php', $fixPage); }
-            $form = donor_form_from_post($_POST, ['type' => 'Individual', 'volunteer' => 0, 'email_updates' => 1,
-                                                  'mail_receipts' => 0, 'do_not_contact' => 0]);
+            $form = donor_form_from_post($_POST, ['type' => 'Individual']);
             $errors = donor_form_validate($form);
-            $donorId = $errors ? false : donor_create($form, $user);
+            $same = $errors ? null : import_donor_by_email($form['email']);
+            if ($same) {
+                $errors[] = 'Donor ID ' . (int) $same['id'] . ' already uses this email' . ((int) $same['is_active'] ? '' : ' (deactivated: reactivate it on the donor profile)')
+                          . '. Put that Donor ID in the row above instead of adding a new donor.';
+            }
+            // Claim the row first so a double-clicked submit cannot add the donor twice.
+            $claimed = !$errors && import_row_move((int) $row['id'], $row['status'], 'saving', $user);
+            $donorId = $claimed ? donor_create($form, $user) : false;
             if (!$donorId) {
-                $_SESSION['import_donor_form'] = ['row' => (int) $row['id'], 'form' => $form, 'errors' => $errors ?: ['The donor could not be saved. Please try again.']];
+                if ($claimed) { import_row_move((int) $row['id'], 'saving', $row['status'], $user, $row['review_kind']); }
+                $_SESSION['import_donor_form'] = ['row' => (int) $row['id'], 'form' => $form,
+                    'errors' => $errors ?: [$claimed ? 'The donor could not be saved. Please try again.' : 'This row was already being saved. Reload the page.']];
                 import_back('importFix.php', $fixPage + ['donor' => 'failed'], '#add-donor');
             }
             $cells = import_cells($batch['import_type'], $row['data']);
             $cells['Donor ID'] = (string) $donorId;
             $row['data'] = import_row_set_data((int) $row['id'], $batch['import_type'], $cells);
+            import_row_move((int) $row['id'], 'saving', $row['status'], $user, $row['review_kind']);
             $back[1] += ['donor_added' => $donorId];
         }
         if ($action === 'fix') {
@@ -157,14 +165,14 @@ try {
                 import_row_mark((int) $row['id'], $action === 'force' ? 'duplicate' : 'error', 'The file was imported while this row was being changed. Use Fix or Import anyway again.', null, $user, $r['match'], $r['key']);
             }
             if ($action === 'add_donor' && $status !== 'ready') {
-                import_back('importFix.php', ['row' => $row['id'], 'failed' => 1, 'donor_added' => $back[1]['donor_added']] + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : []));
+                import_back('importFix.php', $fixPage + ['failed' => 1, 'donor_added' => $back[1]['donor_added']]);
             }
             import_back(...$back);
         }
         $result = import_row_save($batch, $row, $user, $action === 'force');
         if ($result['ok']) { import_back($back[0], $back[1] + ['review' => 'imported']); }
         if ($action === 'fix' || $action === 'add_donor') {
-            import_back('importFix.php', ['row' => $row['id'], 'failed' => 1] + array_intersect_key($back[1], ['donor_added' => 1]) + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : []));
+            import_back('importFix.php', $fixPage + ['failed' => 1] + array_intersect_key($back[1], ['donor_added' => 1]));
         }
         import_back($back[0], $back[1] + ['review' => 'failed']);
     }

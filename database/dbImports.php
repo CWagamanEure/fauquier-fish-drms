@@ -521,7 +521,7 @@ function import_batch_rows($batchId, array $statuses = []) {
 
 /** status => count for one batch. */
 function import_batch_counts($batchId) {
-    $counts = ['ready' => 0, 'error' => 0, 'duplicate' => 0, 'imported' => 0, 'skipped' => 0, 'review' => 0];
+    $counts = ['ready' => 0, 'error' => 0, 'duplicate' => 0, 'imported' => 0, 'skipped' => 0, 'review' => 0, 'saving' => 0];
     $con = connect();
     $stmt = $con->prepare('SELECT status, COUNT(*) FROM import_rows WHERE batch_id = ? GROUP BY status');
     $stmt->bind_param('i', $batchId);
@@ -547,12 +547,12 @@ function import_row_save(array $batch, array $row, $byUser, $force = false) {
         $seen = import_batch_keys((int) $batch['id'], $rowId);
         $r = import_check_full($type, import_cells($type, $row['data']), $seen, (int) $row['sheet_row']);
     } catch (Throwable $e) {
-        import_row_mark($rowId, $row['status'], $row['problem'], null, $byUser, $row['match_id'], $row['dup_key'] ?? null);
+        import_row_mark($rowId, $row['status'], $row['problem'], null, $byUser, $row['match_id'], $row['dup_key'] ?? null, $row['review_kind'] ?? null);
         throw $e;
     }
     $keep = $row['status'] === 'review';
     if ($r['status'] === 'error' || ($r['status'] === 'duplicate' && !$force)) {
-        import_row_mark($rowId, $keep ? 'review' : $r['status'], implode('; ', $r['errors']), null, $byUser, $r['match'], $r['key']);
+        import_row_mark($rowId, $keep ? 'review' : $r['status'], implode('; ', $r['errors']), null, $byUser, $r['match'], $r['key'], $keep ? $r['status'] : null);
         return ['ok' => false, 'problem' => implode('; ', $r['errors'])];
     }
     try {
@@ -562,7 +562,7 @@ function import_row_save(array $batch, array $row, $byUser, $force = false) {
         $id = false;
     }
     if (!$id) {
-        import_row_mark($rowId, $keep ? 'review' : 'error', 'Could not be saved. Please try again.', null, $byUser, null, $r['key']);
+        import_row_mark($rowId, $keep ? 'review' : 'error', 'Could not be saved. Please try again.', null, $byUser, null, $r['key'], $keep ? 'error' : null);
         return ['ok' => false, 'problem' => 'Could not be saved. Please try again.'];
     }
     import_row_mark($rowId, 'imported', null, $id === true ? null : (int) $id, $byUser, $r['match'], $r['key']);
@@ -578,6 +578,19 @@ function import_row_save(array $batch, array $row, $byUser, $force = false) {
         error_log('import_row_save count not updated: ' . $e->getMessage());
     }
     return ['ok' => true, 'problem' => ''];
+}
+
+/** Moves a row from $fromStatus to $toStatus only if it is still in $fromStatus (true when this request did it). */
+function import_row_move($rowId, $fromStatus, $toStatus, $byUser, $reviewKind = null) {
+    $con = connect();
+    $kind = $toStatus === 'review' ? $reviewKind : null;
+    $stmt = $con->prepare('UPDATE import_rows SET status = ?, review_kind = ?, updated_by = ? WHERE id = ? AND status = ?');
+    $stmt->bind_param('sssis', $toStatus, $kind, $byUser, $rowId, $fromStatus);
+    $stmt->execute();
+    $ok = $stmt->affected_rows === 1;
+    $stmt->close();
+    mysqli_close($con);
+    return $ok;
 }
 
 /** Claims a row for saving: true only for the one request that moved it out of $fromStatus. */
@@ -604,11 +617,13 @@ function import_batch_claim($batchId) {
     return $ok;
 }
 
-function import_row_mark($rowId, $status, $problem, $recordId, $byUser, $matchId, $dupKey = null) {
+// $reviewKind ('error' | 'duplicate') is kept only while the row waits in Needs review.
+function import_row_mark($rowId, $status, $problem, $recordId, $byUser, $matchId, $dupKey = null, $reviewKind = null) {
     $con = connect();
-    $stmt = $con->prepare('UPDATE import_rows SET status = ?, problem = ?, record_id = ?, updated_by = ?, match_id = ?, dup_key = ? WHERE id = ?');
+    $stmt = $con->prepare('UPDATE import_rows SET status = ?, review_kind = ?, problem = ?, record_id = ?, updated_by = ?, match_id = ?, dup_key = ? WHERE id = ?');
     $key = $dupKey === null ? null : mb_substr($dupKey, 0, 512, 'UTF-8');
-    $stmt->bind_param('ssisisi', $status, $problem, $recordId, $byUser, $matchId, $key, $rowId);
+    $kind = $status === 'review' ? $reviewKind : null;
+    $stmt->bind_param('sssisisi', $status, $kind, $problem, $recordId, $byUser, $matchId, $key, $rowId);
     $stmt->execute();
     $stmt->close();
     mysqli_close($con);
@@ -697,12 +712,14 @@ const IMPORT_REVIEW_WHERE = "(r.status = 'review' OR (b.status IN ('importing', 
 
 /** Rows waiting in Needs review: ones sent there with Skip, and leftovers of imported files. Newest batch first. */
 function import_review_rows($limit = 50) {
+    $types = array_values(array_filter(array_keys(IMPORT_TYPES), 'import_can'));
+    if (!$types) { return []; }
     $con = connect();
     $stmt = $con->prepare("SELECT r.*, b.import_type, b.file_name, b.created_at AS batch_at
                            FROM import_rows r JOIN import_batches b ON b.id = r.batch_id
-                           WHERE " . IMPORT_REVIEW_WHERE . "
+                           WHERE " . IMPORT_REVIEW_WHERE . " AND b.import_type IN (" . implode(',', array_fill(0, count($types), '?')) . ")
                            ORDER BY b.created_at DESC, r.sheet_row LIMIT ?");
-    $stmt->bind_param('i', $limit);
+    $stmt->bind_param(str_repeat('s', count($types)) . 'i', ...array_merge($types, [$limit]));
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
@@ -723,7 +740,20 @@ function import_review_count() {
 }
 
 function import_row_is_duplicate(array $row) {
-    return $row['status'] === 'duplicate' || ($row['status'] === 'review' && $row['match_id'] !== null);
+    return $row['status'] === 'duplicate' || ($row['status'] === 'review' && ($row['review_kind'] ?? null) === 'duplicate');
+}
+
+/** An active or inactive donor already using this email: ['id', 'is_active'] or null. */
+function import_donor_by_email($email) {
+    if ($email === '') { return null; }
+    $con = connect();
+    $stmt = $con->prepare('SELECT id, is_active FROM donors WHERE LOWER(email) = LOWER(?) AND id <> 999 ORDER BY is_active DESC, id LIMIT 1');
+    $stmt->bind_param('s', $email);
+    $stmt->execute();
+    $r = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    mysqli_close($con);
+    return $r ?: null;
 }
 
 /** True when the row failed only because its donor is not in FISH Net yet (gifts, hours, contacts). */

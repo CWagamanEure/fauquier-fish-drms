@@ -24,9 +24,11 @@ if (!import_can($type)) {
 $toPreview = fish_str($_GET, 'back') === 'preview';
 $cells = import_cells($type, $row['data']);
 $inReview = $row['status'] === 'review';
+$canSkip = !$inReview && $batch['status'] === 'checked';   // rows of an imported file are already in Needs review
 $savesNow = $inReview || $batch['status'] !== 'checked';
 $canAddDonor = import_row_needs_donor($type, $row) && fish_can('donors', 'edit');
-$donorForm = ['type' => 'Individual', 'org_name' => '', 'phone' => '', 'street' => '', 'city' => '', 'state' => 'VA', 'zip' => '']
+$donorForm = ['type' => 'Individual', 'org_name' => '', 'phone' => '', 'street' => '', 'city' => '', 'state' => 'VA', 'zip' => '',
+              'email_updates' => 1, 'mail_receipts' => 0, 'do_not_contact' => 0, 'volunteer' => (int) ($type === 'volunteer')]
            + import_row_donor_prefill($type, $row['data']);
 $donorErrors = [];
 $saved = $_SESSION['import_donor_form'] ?? null;
@@ -70,19 +72,19 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
         <p class="fine">Dates as MM/DD/YYYY. The template's Instructions sheet lists every column's allowed values.</p>
         <div class="preview-actions">
           <button type="submit" class="btn btn-yellow"><?= $savesNow ? 'Save &amp; import' : 'Save &amp; re-check' ?></button>
-          <?php if (!$inReview): ?><button type="submit" class="btn btn-outline" form="skipForm">Skip for now</button><?php endif; ?>
+          <?php if ($canSkip): ?><button type="submit" class="btn btn-outline" form="skipForm">Skip for now</button><?php endif; ?>
           <a class="btn btn-outline" href="<?= $toPreview ? 'importPreview.php?id=' . (int) $batch['id'] : 'dataImports.php' ?>">Cancel</a>
         </div>
-        <?php if (!$inReview): ?><p class="fine">Skip for now moves this row to Needs review on Data &amp; Imports so the rest of the file can be imported.</p><?php endif; ?>
+        <?php if ($canSkip): ?><p class="fine">Skip for now moves this row to Needs review on Data &amp; Imports so the rest of the file can be imported.</p><?php endif; ?>
       </form>
-      <form id="skipForm" method="post" action="importHandler.php"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $row['id'] ?>"><?= $backQuery ?></form>
+      <?php if ($canSkip): ?><form id="skipForm" method="post" action="importHandler.php"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $row['id'] ?>"><?= $backQuery ?></form><?php endif; ?>
 
       <?php if ($canAddDonor): ?>
       <section class="card form-card fix-form" id="add-donor">
         <h2 class="section-title">Add this donor</h2>
         <p class="section-note">This donor is not in FISH Net yet. Add them here and the row is linked to the new donor<?= $savesNow ? ' and imported' : ' and checked again' ?>.</p>
         <?php if ($donorErrors): ?><div class="form-errors" role="alert"><?= implode('<br>', array_map('h', $donorErrors)) ?></div><?php endif; ?>
-        <form method="post" action="importHandler.php">
+        <form method="post" action="importHandler.php" onsubmit="this.querySelector('button[type=submit]').disabled = true">
           <?= auth_csrf_field() ?>
           <input type="hidden" name="action" value="add_donor">
           <input type="hidden" name="row" value="<?= (int) $row['id'] ?>">
@@ -101,7 +103,12 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
               <select id="dState" name="state"><option value="">&mdash;</option><?php foreach (DONOR_STATES as $st): ?><option<?= $donorForm['state'] === $st ? ' selected' : '' ?>><?= $st ?></option><?php endforeach; ?></select></div>
             <div class="field"><label for="dZip">ZIP</label><input type="text" id="dZip" name="zip" value="<?= h($donorForm['zip']) ?>"></div>
           </div>
-          <input type="hidden" name="email_updates" value="1">
+          <div class="checks">
+            <label><input type="checkbox" name="email_updates"<?= $donorForm['email_updates'] ? ' checked' : '' ?>> Email updates</label>
+            <label><input type="checkbox" name="mail_receipts"<?= $donorForm['mail_receipts'] ? ' checked' : '' ?>> Mail receipts</label>
+            <label><input type="checkbox" name="do_not_contact"<?= $donorForm['do_not_contact'] ? ' checked' : '' ?>> Do not contact</label>
+            <label><input type="checkbox" name="volunteer"<?= $donorForm['volunteer'] ? ' checked' : '' ?>> Volunteer</label>
+          </div>
           <div class="preview-actions">
             <button type="submit" class="btn btn-yellow">Add donor &amp; <?= $savesNow ? 'import row' : 're-check row' ?></button>
           </div>

@@ -35,9 +35,11 @@ switch ($req['action']) {
         $run("INSERT INTO donors (donor_type, `first`, `last`, email, is_active) VALUES ('individual', 'Known', ?, ?, 1)",
              'ss', $req['marker'], $req['marker'] . '.known@example.com');
         $out = ['known' => (int) $con->insert_id];
+        $run('INSERT INTO dbpersons (id, name, first_name, last_name, password, role) VALUES (?, ?, ?, ?, ?, ?)',
+             'ssssss', $req['user'] . '_v', 'Import viewer', 'Import', 'Viewer', $hash, 'viewer');
         break;
     case 'row':
-        $out = $run('SELECT status, problem, data, record_id FROM import_rows WHERE id = ?', 'i', $req['id'])[0];
+        $out = $run('SELECT status, review_kind, problem, data, record_id FROM import_rows WHERE id = ?', 'i', $req['id'])[0];
         break;
     case 'rows':
         $out = $run('SELECT r.id, r.sheet_row, r.status FROM import_rows r JOIN import_batches b ON b.id = r.batch_id
@@ -55,7 +57,7 @@ switch ($req['action']) {
         $run('DELETE d FROM donations d JOIN donors o ON o.id = d.donorID WHERE o.`last` = ? OR o.`last` LIKE ?', 'ss', $req['marker'], $like);
         $run('DELETE FROM donors WHERE `last` = ? OR `last` LIKE ?', 'ss', $req['marker'], $like);
         $run('DELETE FROM import_batches WHERE file_name LIKE ?', 's', $like);
-        $run('DELETE FROM dbpersons WHERE id = ?', 's', $req['user']);
+        $run('DELETE FROM dbpersons WHERE id IN (?, ?)', 'ss', $req['user'], $req['user'] . '_v');
         break;
 }
 $con->close();
@@ -86,10 +88,13 @@ class ImportReviewTests(unittest.TestCase):
         cls.addClassCleanup(fixture, "teardown", marker=cls.marker, user=cls.user)
 
     def setUp(self):
-        self.browser = Browser()
-        status, _, _ = self.browser.request("login.php", {"csrf_token": self.browser.token(), "username": self.user,
-                                                          "password": self.password})
+        self.browser = self.login(self.user)
+
+    def login(self, user):
+        browser = Browser()
+        status, _, _ = browser.request("login.php", {"csrf_token": browser.token(), "username": user, "password": self.password})
         self.assertEqual(status, 303)
+        return browser
 
     def get(self, path):
         status, _, body = self.browser.request(path)
@@ -226,6 +231,62 @@ class ImportReviewTests(unittest.TestCase):
         row_now = fixture("row", id=row)
         self.assertEqual(row_now["status"], "imported")
         self.assertEqual(fixture("gift_donor", id=row_now["record_id"]), self.ids["known"])
+
+
+    def test_skipped_in_file_duplicate_keeps_import_anyway(self):
+        gift = self.gift(**{"Donor email": self.marker + ".known@example.com"})
+        _, batch, rows = self.upload([gift, dict(gift)])
+        dup = rows[3]["id"]
+        self.assertEqual(rows[3]["status"], "duplicate")
+        self.post({"action": "skip", "row": dup, "back": "preview"}, f"importPreview.php?id={batch}")
+        self.assertEqual(fixture("row", id=dup)["review_kind"], "duplicate")
+        self.post({"action": "import", "batch": batch}, f"importPreview.php?id={batch}")
+        body = self.get("dataImports.php")
+        block = body[body.index(f"importFix.php?row={dup}") - 2000:body.index(f"importFix.php?row={dup}") + 1500]
+        self.assertIn("Possible duplicate", block)
+        self.assertIn('value="force"', block)
+        self.assertIn("review=imported", self.post({"action": "force", "row": dup}))
+        self.assertEqual(fixture("row", id=dup)["status"], "imported")
+
+    def test_failed_fix_keeps_row_in_needs_review(self):
+        _, batch, rows = self.upload([self.gift(**{"Donor first name": "Ed", "Donor last name": self.marker + "Still"})])
+        row = rows[2]["id"]
+        self.post({"action": "skip", "row": row, "back": "preview"}, f"importPreview.php?id={batch}")
+        cells = {f"cells[{h}]": v for h, v in self.gift(**{"Donor first name": "Ed", "Donor last name": self.marker + "Still"}).items()}
+        location = self.post({"action": "fix", "row": row, **cells}, f"importFix.php?row={row}")
+        self.assertIn("failed=1", location)
+        self.assertEqual(fixture("row", id=row)["status"], "review")
+        self.assertEqual(fixture("row", id=row)["review_kind"], "error")
+
+    def test_add_donor_refuses_an_email_already_in_use_and_a_second_submit(self):
+        last = self.marker + "Twice"
+        _, batch, rows = self.upload([self.gift(**{"Donor first name": "Flo", "Donor last name": last})])
+        row = rows[2]["id"]
+        self.post({"action": "skip", "row": row, "back": "preview"}, f"importPreview.php?id={batch}")
+        location = self.post({"action": "add_donor", "row": row, "type": "Individual", "first": "Flo", "last": last,
+                              "email": self.marker + ".known@example.com"}, f"importFix.php?row={row}")
+        self.assertIn("donor=failed", location)
+        self.assertIn(f"Donor ID {self.ids['known']} already uses this email", self.get(location.split("#")[0]))
+        self.assertEqual(fixture("row", id=row)["status"], "review")
+        form = {"action": "add_donor", "row": row, "type": "Individual", "first": "Flo", "last": last}
+        token = self.browser.token(f"importFix.php?row={row}")
+        for _ in range(2):
+            self.browser.request("importHandler.php", {"csrf_token": token, **form})
+        self.assertEqual(len([d for d in fixture("donors", marker=self.marker) if d["last"] == last]), 1)
+        self.assertEqual(fixture("row", id=row)["status"], "imported")
+
+    def test_cancel_reports_rows_kept_in_needs_review(self):
+        _, batch, rows = self.upload([self.gift(**{"Donor first name": "Gil", "Donor last name": self.marker + "Wait"})])
+        self.post({"action": "skip", "row": rows[2]["id"], "back": "preview"}, f"importPreview.php?id={batch}")
+        location = self.post({"action": "cancel", "batch": batch}, f"importPreview.php?id={batch}")
+        self.assertIn("waiting=1", location)
+        self.assertIn("1 skipped row is still in Needs review", self.get(location))
+
+    def test_dashboard_box_without_import_access(self):
+        status, _, body = self.login(self.user + "_v").request("dashboard.php")
+        self.assertEqual(status, 200)
+        self.assertNotIn("dataImports.php#needs-review", body)
+        self.assertIn("No access to imports", body)
 
 
 if __name__ == "__main__":

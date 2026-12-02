@@ -55,16 +55,22 @@ $importError = fish_str($_GET, 'import_error');
 $importMessage = $importError === 'file' ? (string) ($_SESSION['import_message'] ?? 'The file could not be read.') : ($importErrors[$importError] ?? null);
 unset($_SESSION['import_message']);
 $reviewNotes = ['imported' => 'Row imported.', 'skipped' => 'Row discarded.', 'later' => 'Row moved to Needs review.', 'failed' => 'That row still has a problem; use Fix.'];
-$reviewNote = $reviewNotes[fish_str($_GET, 'review')] ?? (fish_str($_GET, 'import_done') === 'cancelled' ? 'Import cancelled. Nothing was saved.' : null);
+$kept = (int) fish_str($_GET, 'kept');
+$waiting = (int) fish_str($_GET, 'waiting');
+$cancelNote = 'Import cancelled. ' . ($kept ? $kept . ($kept === 1 ? ' row was' : ' rows were') . ' already imported from Needs review and kept.' : 'Nothing was saved.')
+            . ($waiting ? ' ' . $waiting . ($waiting === 1 ? ' skipped row is' : ' skipped rows are') . ' still in Needs review.' : '');
+$reviewNote = $reviewNotes[fish_str($_GET, 'review')] ?? (fish_str($_GET, 'import_done') === 'cancelled' ? $cancelNote : null);
 $canImportAny = false;
 foreach (array_keys($imports) as $k) { $canImportAny = $canImportAny || import_can($k); }
 try {
   if ($canImportAny) { import_recover_stale(); }   // an Import that was interrupted puts its leftover rows in review
   $recent = $canImportAny ? array_values(array_filter(import_recent(), fn($b) => import_can($b['import_type']))) : [];
-  $review = $canImportAny ? array_values(array_filter(import_review_rows(), fn($r) => import_can($r['import_type']))) : [];
+  $review = $canImportAny ? import_review_rows() : [];
+  $reviewTotal = $canImportAny ? import_review_count() : 0;
 } catch (mysqli_sql_exception $e) {   // before migration 018 is run, the tables do not exist yet
   error_log('dataImports: ' . $e->getMessage());
   $recent = $review = [];
+  $reviewTotal = 0;
 }
 $typeLabel = fn($t) => IMPORT_TYPES[$t]['label'] ?? $t;
 $thisYear = (int) date('Y');
@@ -183,7 +189,8 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
 
         <!-- ===== Needs review ===== -->
         <section class="card table-card" id="needs-review">
-          <h2 class="section-title">Needs review <span class="count"><?= count($review) ?></span></h2>
+          <h2 class="section-title">Needs review <span class="count"><?= $reviewTotal ?></span></h2>
+          <?php if ($reviewTotal > count($review)): ?><p class="section-note">Showing the newest <?= count($review) ?>. Fix or discard these to see the rest.</p><?php endif; ?>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Import</th><th>Row</th><th>Problem</th><th></th></tr></thead>
