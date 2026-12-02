@@ -1,0 +1,18 @@
+{
+  "mode": "code",
+  "subject": "jandrews-code-merge-import-workflow-updates",
+  "round": 1,
+  "approved": true,
+  "reviewed_commit": "7307a5c788db7331f9eb877b39ffe665c65d0fa8",
+  "tree": "f930136f56656cdd703726ae3e9e7ae7fb03fab68a11e714a92b654a99e3f569",
+  "auditors": [
+    { "auditor": "security", "approve": true, "finding_count": 0 },
+    { "auditor": "data", "approve": true, "finding_count": 0 },
+    { "auditor": "correctness", "approve": true, "finding_count": 0 },
+    { "auditor": "verification", "approve": true, "finding_count": 0 }
+  ],
+  "counts": {
+    "severity": { "critical": 0, "high": 0, "medium": 0, "low": 0 },
+    "status": { "confirmed": 0, "disputed": 0, "reported": 0 }
+  }
+}
