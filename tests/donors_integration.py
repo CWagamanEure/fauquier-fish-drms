@@ -187,7 +187,7 @@ def fixture(action, **payload):
 def rows_in(body):
     """(name, type, contact, lifetime, last_gift, status, id) for every donor row in a list page."""
     out = []
-    for tr in re.findall(r"<tr>\s*<td><span class=\"initials[^\"]*\">.*?</tr>", body, re.S):
+    for tr in re.findall(r"<tr[^>]*>\s*<td><span class=\"initials[^\"]*\">.*?</tr>", body, re.S):
         cells = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
         name = html.unescape(re.search(r"<strong>(.*?)</strong>", cells[0]).group(1))
         status = re.search(r'<span class="status (\w+)"[^>]*>', cells[5]).group(1)
@@ -318,6 +318,23 @@ class DonorPagesTests(unittest.TestCase):
         return row
 
     # ---- list ----
+
+    def test_rows_open_the_profile(self):
+        """UF2-101: every donor row is a row link to the same profile as its Select link; the empty row is not."""
+        manager = self.login("manager")
+        _, body = self.get(manager, "donor.php")
+        trs = re.findall(r"<tr[^>]*>\s*<td><span class=\"initials[^\"]*\">.*?</tr>", body, re.S)
+        self.assertTrue(trs, "no donor rows on the list")
+        for tr in trs:
+            href = re.search(r'<tr class="row-link" data-href="(donorProfile\.php\?id=\d+)">', tr)
+            select = re.search(r'<a href="(donorProfile\.php\?id=\d+)" class="select">', tr)
+            self.assertIsNotNone(href, tr[:120])
+            self.assertIsNotNone(select, tr[:120])
+            self.assertEqual(href.group(1), select.group(1))
+        self.assertIn('<script src="js/rowLink.js"></script>', body)
+        _, body = self.get(manager, "donor.php?q=" + urllib.parse.quote("zz-no-such-donor-" + secrets.token_hex(4)))
+        self.assertIn("No donors match your search.", body)
+        self.assertNotIn("row-link", body.split("<tbody>", 1)[1].split("</tbody>", 1)[0])
 
     def test_list_reads_the_database(self):
         manager = self.login("manager")

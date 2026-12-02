@@ -521,7 +521,7 @@ function import_batch_rows($batchId, array $statuses = []) {
 
 /** status => count for one batch. */
 function import_batch_counts($batchId) {
-    $counts = ['ready' => 0, 'error' => 0, 'duplicate' => 0, 'imported' => 0, 'skipped' => 0];
+    $counts = ['ready' => 0, 'error' => 0, 'duplicate' => 0, 'imported' => 0, 'skipped' => 0, 'review' => 0, 'saving' => 0];
     $con = connect();
     $stmt = $con->prepare('SELECT status, COUNT(*) FROM import_rows WHERE batch_id = ? GROUP BY status');
     $stmt->bind_param('i', $batchId);
@@ -547,11 +547,12 @@ function import_row_save(array $batch, array $row, $byUser, $force = false) {
         $seen = import_batch_keys((int) $batch['id'], $rowId);
         $r = import_check_full($type, import_cells($type, $row['data']), $seen, (int) $row['sheet_row']);
     } catch (Throwable $e) {
-        import_row_mark($rowId, $row['status'], $row['problem'], null, $byUser, $row['match_id'], $row['dup_key'] ?? null);
+        import_row_mark($rowId, $row['status'], $row['problem'], null, $byUser, $row['match_id'], $row['dup_key'] ?? null, $row['review_kind'] ?? null);
         throw $e;
     }
+    $keep = $row['status'] === 'review';
     if ($r['status'] === 'error' || ($r['status'] === 'duplicate' && !$force)) {
-        import_row_mark($rowId, $r['status'], implode('; ', $r['errors']), null, $byUser, $r['match'], $r['key']);
+        import_row_mark($rowId, $keep ? 'review' : $r['status'], implode('; ', $r['errors']), null, $byUser, $r['match'], $r['key'], $keep ? $r['status'] : null);
         return ['ok' => false, 'problem' => implode('; ', $r['errors'])];
     }
     try {
@@ -561,7 +562,7 @@ function import_row_save(array $batch, array $row, $byUser, $force = false) {
         $id = false;
     }
     if (!$id) {
-        import_row_mark($rowId, 'error', 'Could not be saved. Please try again.', null, $byUser, null, $r['key']);
+        import_row_mark($rowId, $keep ? 'review' : 'error', 'Could not be saved. Please try again.', null, $byUser, null, $r['key'], $keep ? 'error' : null);
         return ['ok' => false, 'problem' => 'Could not be saved. Please try again.'];
     }
     import_row_mark($rowId, 'imported', null, $id === true ? null : (int) $id, $byUser, $r['match'], $r['key']);
@@ -577,6 +578,19 @@ function import_row_save(array $batch, array $row, $byUser, $force = false) {
         error_log('import_row_save count not updated: ' . $e->getMessage());
     }
     return ['ok' => true, 'problem' => ''];
+}
+
+/** Moves a row from $fromStatus to $toStatus only if it is still in $fromStatus (true when this request did it). */
+function import_row_move($rowId, $fromStatus, $toStatus, $byUser, $reviewKind = null) {
+    $con = connect();
+    $kind = $toStatus === 'review' ? $reviewKind : null;
+    $stmt = $con->prepare('UPDATE import_rows SET status = ?, review_kind = ?, updated_by = ? WHERE id = ? AND status = ?');
+    $stmt->bind_param('sssis', $toStatus, $kind, $byUser, $rowId, $fromStatus);
+    $stmt->execute();
+    $ok = $stmt->affected_rows === 1;
+    $stmt->close();
+    mysqli_close($con);
+    return $ok;
 }
 
 /** Claims a row for saving: true only for the one request that moved it out of $fromStatus. */
@@ -603,11 +617,13 @@ function import_batch_claim($batchId) {
     return $ok;
 }
 
-function import_row_mark($rowId, $status, $problem, $recordId, $byUser, $matchId, $dupKey = null) {
+// $reviewKind ('error' | 'duplicate') is kept only while the row waits in Needs review.
+function import_row_mark($rowId, $status, $problem, $recordId, $byUser, $matchId, $dupKey = null, $reviewKind = null) {
     $con = connect();
-    $stmt = $con->prepare('UPDATE import_rows SET status = ?, problem = ?, record_id = ?, updated_by = ?, match_id = ?, dup_key = ? WHERE id = ?');
+    $stmt = $con->prepare('UPDATE import_rows SET status = ?, review_kind = ?, problem = ?, record_id = ?, updated_by = ?, match_id = ?, dup_key = ? WHERE id = ?');
     $key = $dupKey === null ? null : mb_substr($dupKey, 0, 512, 'UTF-8');
-    $stmt->bind_param('ssisisi', $status, $problem, $recordId, $byUser, $matchId, $key, $rowId);
+    $kind = $status === 'review' ? $reviewKind : null;
+    $stmt->bind_param('sssisisi', $status, $kind, $problem, $recordId, $byUser, $matchId, $key, $rowId);
     $stmt->execute();
     $stmt->close();
     mysqli_close($con);
@@ -682,7 +698,7 @@ function import_batch_set_status($batchId, $status) {
 /** The latest batches for Recent imports, with how many rows still need review. */
 function import_recent($limit = 10) {
     $con = connect();
-    $stmt = $con->prepare("SELECT b.*, (SELECT COUNT(*) FROM import_rows r WHERE r.batch_id = b.id AND r.status IN ('error','duplicate')) AS open_rows
+    $stmt = $con->prepare("SELECT b.*, (SELECT COUNT(*) FROM import_rows r WHERE r.batch_id = b.id AND (r.status = 'review' OR (b.status <> 'checked' AND r.status IN ('error','duplicate')))) AS open_rows
                            FROM import_batches b WHERE b.status <> 'cancelled' ORDER BY b.created_at DESC, b.id DESC LIMIT ?");
     $stmt->bind_param('i', $limit);
     $stmt->execute();
@@ -692,20 +708,64 @@ function import_recent($limit = 10) {
     return $rows;
 }
 
-/** Rows still needing review from imported batches, newest batch first. */
+const IMPORT_REVIEW_WHERE = "(r.status = 'review' OR (b.status IN ('importing', 'imported') AND r.status IN ('error','duplicate')))";
+
+/** Rows waiting in Needs review: ones sent there with Skip, and leftovers of imported files. Newest batch first. */
 function import_review_rows($limit = 50) {
+    $types = array_values(array_filter(array_keys(IMPORT_TYPES), 'import_can'));
+    if (!$types) { return []; }
     $con = connect();
     $stmt = $con->prepare("SELECT r.*, b.import_type, b.file_name, b.created_at AS batch_at
                            FROM import_rows r JOIN import_batches b ON b.id = r.batch_id
-                           WHERE b.status IN ('importing', 'imported') AND r.status IN ('error','duplicate')
+                           WHERE " . IMPORT_REVIEW_WHERE . " AND b.import_type IN (" . implode(',', array_fill(0, count($types), '?')) . ")
                            ORDER BY b.created_at DESC, r.sheet_row LIMIT ?");
-    $stmt->bind_param('i', $limit);
+    $stmt->bind_param(str_repeat('s', count($types)) . 'i', ...array_merge($types, [$limit]));
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
     mysqli_close($con);
     foreach ($rows as &$r) { $r['data'] = json_decode($r['data'], true) ?: []; }
     return $rows;
+}
+
+/** How many rows wait in Needs review, counting only the import types the user can work on. */
+function import_review_count() {
+    $con = connect();
+    $rows = $con->query("SELECT b.import_type, COUNT(*) FROM import_rows r JOIN import_batches b ON b.id = r.batch_id
+                         WHERE " . IMPORT_REVIEW_WHERE . " GROUP BY b.import_type")->fetch_all(MYSQLI_NUM);
+    mysqli_close($con);
+    $n = 0;
+    foreach ($rows as [$type, $count]) { if (import_can($type)) { $n += (int) $count; } }
+    return $n;
+}
+
+function import_row_is_duplicate(array $row) {
+    return $row['status'] === 'duplicate' || ($row['status'] === 'review' && ($row['review_kind'] ?? null) === 'duplicate');
+}
+
+/** An active or inactive donor already using this email: ['id', 'is_active'] or null. */
+function import_donor_by_email($email) {
+    if ($email === '') { return null; }
+    $con = connect();
+    $stmt = $con->prepare('SELECT id, is_active FROM donors WHERE LOWER(email) = LOWER(?) AND id <> 999 ORDER BY is_active DESC, id LIMIT 1');
+    $stmt->bind_param('s', $email);
+    $stmt->execute();
+    $r = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    mysqli_close($con);
+    return $r ?: null;
+}
+
+/** True when the row failed only because its donor is not in FISH Net yet (gifts, hours, contacts). */
+function import_row_needs_donor($type, array $row) {
+    return $type !== 'donors' && strpos((string) $row['problem'], 'No active donor found') !== false;
+}
+
+/** Name and email from a row, to start the Add donor form with. */
+function import_row_donor_prefill($type, array $data) {
+    $email = $type === 'volunteer' ? 'Volunteer email' : 'Donor email';
+    [$first, $last] = in_array($type, ['cash', 'noncash'], true) ? ['Donor first name', 'Donor last name'] : ['First name', 'Last name'];
+    return ['first' => (string) ($data[$first] ?? ''), 'last' => (string) ($data[$last] ?? ''), 'email' => (string) ($data[$email] ?? '')];
 }
 
 /** A short "who / what" summary of a row for the review tables. */
