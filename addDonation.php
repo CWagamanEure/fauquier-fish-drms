@@ -6,6 +6,7 @@
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbDonations.php';
+require_once 'database/dbItemValues.php';
 
 $canWrite = fish_can_record_donations();
 $canAddDonors = fish_can('donors', 'edit');
@@ -134,6 +135,15 @@ $storedForCard = $stored ? ['campaign' => $stored['campaign_id'] === null ? null
 
 $title = $editing ? 'Edit donation' : 'Add donation';
 $saved = fish_str($_GET, 'saved') === '1';
+$itemRates = ['years' => [], 'rates' => (object) []];
+// Rates only fill new gifts; an edited gift keeps its stored value, blank included.
+if ($canWrite && !$editing) {
+  try {
+    $itemRates = ['years' => item_values_years(), 'rates' => (object) item_values_all_rates()];
+  } catch (mysqli_sql_exception $e) {
+    error_log('addDonation.php rates: ' . $e->getMessage());
+  }
+}
 $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
 
 function select_options(array $labels, $selected, $placeholder) {
@@ -250,7 +260,8 @@ fishnet_open($title, 'donations', ['forms.css', 'donation.css']);
 
               <div class="field"><label for="quantity">Quantity (items)</label><input type="text" inputmode="decimal" id="quantity" name="quantity" placeholder="e.g. 320" value="<?= h($form['quantity']) ?>"></div>
               <div class="field"><label for="weight_lbs">Pounds</label><input type="text" inputmode="decimal" id="weight_lbs" name="weight_lbs" placeholder="e.g. 18.5" required value="<?= h($form['weight_lbs']) ?>"></div>
-              <div class="field"><label for="estValue">Estimated value</label><input type="text" inputmode="decimal" id="estValue" name="estimated_value" placeholder="$0.00" value="<?= h($form['estimated_value']) ?>"></div>
+              <div class="field"><label for="estValue">Estimated value</label><input type="text" inputmode="decimal" id="estValue" name="estimated_value" placeholder="$0.00" value="<?= h($form['estimated_value']) ?>">
+                <small class="est-note" id="estNote" hidden></small></div>
               <div class="field"><label for="condition">Condition</label>
                 <select id="condition" name="condition"><?= select_options(DONATION_CONDITION_LABELS, $form['condition'], '—') ?></select></div>
 
@@ -299,6 +310,7 @@ fishnet_open($title, 'donations', ['forms.css', 'donation.css']);
 const CHOSEN_DONOR = <?= json_encode($chosenDonor, $jsonFlags) ?>;
 const CAMPAIGNS = <?= json_encode((object) $campaigns, $jsonFlags) ?>;
 const STORED = <?= json_encode($storedForCard, $jsonFlags) ?>;
+const ITEM_RATES = <?= json_encode($itemRates, $jsonFlags) ?>;
 </script>
 <script src="js/addDonation.js"></script>
 <script src="js/donationDraft.js"></script>
