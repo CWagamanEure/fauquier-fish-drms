@@ -66,10 +66,12 @@ td.actions .edit { margin-right: 6px; }
 button.edit { font: inherit; cursor: pointer; }
 td.actions .edit, td.actions .inline-form { display: inline-block; margin: 0 6px 4px 0; }
 .tile.warn .num { color: #9b2c22; }
-.fix-form { margin-top: 18px; }
+.fix-form { margin-top: 18px; min-height: 0; }
 .fix-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px 18px; margin-bottom: 12px; }
 button.edit { background: none; color: inherit; }
 tbody td.problem { white-space: normal; min-width: 240px; }
 .problem .sub { overflow-wrap: anywhere; }
 .data-cols > * { min-width: 0; }
 td.actions { white-space: normal; min-width: 120px; }
+.issue.later { background: #dfe7ec; color: #1d2e44; }
+#add-donor { margin-top: 24px; }
