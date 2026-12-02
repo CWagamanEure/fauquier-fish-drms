@@ -8,7 +8,11 @@ require_once 'database/dbReports.php';
 $tabs = ['giving' => 'Giving', 'donors' => 'Donors', 'campaigns' => 'Campaigns', 'volunteers' => 'Volunteers'];
 $tab = array_key_exists(fish_str($_GET, 'tab'), $tabs) ? fish_str($_GET, 'tab') : 'giving';
 $range = array_key_exists(fish_str($_GET, 'range'), REPORT_RANGES) ? fish_str($_GET, 'range') : 'y3';
+// Reports view opens the page; each figure also needs view on the area that owns it, like the pages for that area.
 $canView = fish_can('reports', 'view');
+$canMoney = $canView && fish_can('donations', 'view');
+$canDonors = $canView && fish_can('donors', 'view');
+$canCampaigns = $canView && fish_can('campaigns', 'view');
 
 $money = fn($n) => '$' . number_format((float) $n);
 $count = fn($n) => number_format((float) $n);
@@ -26,10 +30,10 @@ $campaign = 0;
 try {
   if ($canView) {
     $tiles = report_tiles($p);
-    if ($tab === 'giving') { $giving = report_giving($p); }
-    if ($tab === 'donors') { $status = report_donor_status($p); }
-    if ($tab === 'volunteers') { $hours = report_hours($p); $topVolunteers = report_top_volunteers($p); }
-    if ($tab === 'campaigns') {
+    if ($tab === 'giving' && $canMoney) { $giving = report_giving($p); }
+    if ($tab === 'donors' && $canDonors) { $status = report_donor_status($p); }
+    if ($tab === 'volunteers') { $hours = report_hours($p); $topVolunteers = $canDonors ? report_top_volunteers($p) : null; }
+    if ($tab === 'campaigns' && $canCampaigns) {
       $campaigns = report_campaigns();
       $campaign = isset($campaigns[(int) fish_str($_GET, 'campaign')]) ? (int) fish_str($_GET, 'campaign') : 0;
       $compare = report_campaign_compare($campaign);
@@ -82,7 +86,10 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
           <?php endforeach; ?>
         </nav>
 
-        <?php if ($tab === 'giving'):
+        <?php if (($tab === 'giving' && !$canMoney) || ($tab === 'donors' && !$canDonors) || ($tab === 'campaigns' && !$canCampaigns)): ?>
+        <p class="chart-empty">Your account cannot view <?= ['giving' => 'donations', 'donors' => 'donors', 'campaigns' => 'campaigns'][$tab] ?>, so this report is hidden.</p>
+
+        <?php elseif ($tab === 'giving'):
           $total = array_map(fn($c, $nc) => $c + $nc, $giving['cash'], $giving['noncash']);
           $sum = rep_summary($total, $complete); ?>
         <h2 class="rp-title">Giving by <?= $per ?></h2>
@@ -122,7 +129,7 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
         <?= report_chart($labels, $stack, $trends, ['format' => $count, 'next' => $p['next'], 'title' => 'Donors by status']) ?>
         <div class="legend">
           <?php foreach (REPORT_STATUSES as $k => $label): ?><span><i style="background:<?= $colors[$k] ?>"></i><?= h($label) ?></span><?php endforeach; ?>
-          <span><i class="ln dot"></i>Trend</span>
+          <span><i class="ln dot neutral"></i>Trend (in each group's colour)</span>
           <?php if (in_array(false, $complete, true)): ?><span class="muted">* so far</span><?php endif; ?>
         </div>
         <div class="rp-stats">
@@ -147,7 +154,7 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
         <h2 class="rp-title"><?= h($compare['this_label']) ?></h2>
         <p class="rp-note"><?= $compare['last'] === null
             ? 'No campaign with this name ran the year before, so there is nothing to compare yet.'
-            : 'Compared with ' . h($compare['last_label']) . '.' ?></p>
+            : 'Compared with ' . h($compare['last_label']) . '.' ?> The date range at the top applies to the totals below, not to this comparison.</p>
         <div class="rp-compare">
           <?php foreach (['total' => ['Total donations', $money], 'gifts' => ['Number of donations', $count], 'hours' => ['Volunteer hours', $hrs]] as $k => [$label, $fmt]):
             $now = $compare['this'][$k]; $then = $compare['last'][$k] ?? null; $top = max($now, (float) $then, 0.0001); ?>
@@ -175,17 +182,19 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
             </div>
             <h2 class="rp-title rp-gap">Top volunteers</h2>
             <p class="rp-note">Most hours in this range</p>
+            <?php if ($topVolunteers === null): ?><p class="rp-note">Your account cannot view donors, so names are hidden.</p><?php else: ?>
             <table><thead><tr><th>Volunteer</th><th class="num-col">Hours</th></tr></thead><tbody>
               <?php foreach ($topVolunteers as $v): ?><tr><td><?= h($v['name']) ?></td><td class="num-col"><?= h($hrs($v['hours'])) ?></td></tr><?php endforeach; ?>
               <?php if (!$topVolunteers): ?><tr><td colspan="2" class="empty">No hours in this range yet.</td></tr><?php endif; ?>
             </tbody></table>
+            <?php endif; ?>
         <?php endif; ?>
       </section>
 
       <section class="tiles rp-tiles">
-        <div class="tile"><p class="label">Raised</p><p class="num"><?= h($money($tiles['raised'])) ?></p><p class="sub">cash and non-cash, <?= h(strtolower(REPORT_RANGES[$range])) ?></p></div>
-        <div class="tile"><p class="label">Donors who gave</p><p class="num"><?= h($count($tiles['donors'])) ?></p><p class="sub"><?= h(REPORT_RANGES[$range]) ?></p></div>
-        <div class="tile"><p class="label">Retention rate</p><p class="num"><?= $tiles['retention'] === null ? '&mdash;' : round($tiles['retention']) . '%' ?></p><p class="sub">of the donors from the period before who gave again</p></div>
+        <div class="tile"><p class="label">Raised</p><p class="num"><?= $canMoney ? h($money($tiles['raised'])) : '&mdash;' ?></p><p class="sub">cash and non-cash, <?= h(strtolower(REPORT_RANGES[$range])) ?></p></div>
+        <div class="tile"><p class="label">Donors who gave</p><p class="num"><?= $canDonors ? h($count($tiles['donors'])) : '&mdash;' ?></p><p class="sub"><?= h(REPORT_RANGES[$range]) ?></p></div>
+        <div class="tile"><p class="label">Retention rate</p><p class="num"><?= !$canDonors || $tiles['retention'] === null ? '&mdash;' : round($tiles['retention']) . '%' ?></p><p class="sub">of the donors from the period before who gave again</p></div>
         <div class="tile"><p class="label">Volunteer hours</p><p class="num"><?= h($hrs($tiles['hours'])) ?></p><p class="sub"><?= h(REPORT_RANGES[$range]) ?></p></div>
       </section>
       <?php endif; ?>

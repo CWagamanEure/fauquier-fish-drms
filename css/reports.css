@@ -47,6 +47,7 @@
 .c3 { background: #b9bdb3; }
 .legend .ln { width: 22px; height: 0; border-radius: 0; border-top: 3px dashed #1d2e44; vertical-align: 3px; }
 .legend .ln.dot { border-top: 3px dotted #b88a00; }
+.legend .ln.dot.neutral { border-top-color: #6b6f66; }
 .legend .muted { color: var(--muted); }
 
 .rp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-top: 18px; }

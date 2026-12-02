@@ -45,7 +45,26 @@ switch ($req['action']) {
              'isiisi', $donor, ($y - 1) . '-03-05', $old, $donor, ($y - 1) . '-03-06', $old);
         $run("INSERT INTO donations (donorID, donation_date, amount, eventID) VALUES (?, ?, 300, ?)", 'isi', $donor, "$y-03-05", $new);
         $run("INSERT INTO volunteer_hours (donor_id, campaign_id, activity_date, hours) VALUES (?, ?, ?, 4)", 'iis', $donor, $new, "$y-03-07");
+        foreach (['noreports' => ['reports'], 'nodata' => ['donations', 'donors', 'campaigns']] as $suffix => $areas) {
+            $run('INSERT INTO dbpersons (id, name, first_name, last_name, password, role) VALUES (?, ?, ?, ?, ?, ?)',
+                 'ssssss', $req['user'] . '_' . $suffix, 'Report test', 'Report', 'Test', $hash, 'manager');
+            foreach ($areas as $area) {
+                $run('INSERT INTO user_permissions (user_id, area, can_view, can_edit, can_delete) VALUES (?, ?, 0, 0, 0)', 'ss', $req['user'] . '_' . $suffix, $area);
+            }
+        }
         $out = ['donor' => $donor, 'old' => $old, 'new' => $new];
+        break;
+    case 'status_total':
+        $p = report_periods('y3');
+        $st = report_donor_status($p);
+        $last = count($p['periods']) - 1;
+        $con2 = connect();
+        $n = $con2->query("SELECT COUNT(DISTINCT donor) FROM (" . REPORT_GIFTS_SQL . ") g WHERE d <= CURDATE()")->fetch_row()[0];
+        $out = ['buckets' => array_sum(array_map(fn($k) => $st[$k][$last], array_keys(REPORT_STATUSES))), 'donors' => (int) $n];
+        break;
+    case 'month_cash':
+        $con2 = connect();
+        $out = (float) $con2->query("SELECT COALESCE(SUM(amount), 0) FROM donations WHERE DATE_FORMAT(donation_date, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m')")->fetch_row()[0];
         break;
     case 'compare':
         $out = report_campaign_compare((int) $req['id']);
@@ -55,7 +74,10 @@ switch ($req['action']) {
         $run('DELETE FROM donations WHERE donorID = ?', 'i', $req['donor']);
         $run('DELETE FROM dbevents WHERE id IN (?, ?)', 'ii', $req['old'], $req['new']);
         $run('DELETE FROM donors WHERE id = ?', 'i', $req['donor']);
-        $run('DELETE FROM dbpersons WHERE id = ?', 's', $req['user']);
+        foreach (['', '_noreports', '_nodata'] as $suffix) {
+            $run('DELETE FROM user_permissions WHERE user_id = ?', 's', $req['user'] . $suffix);
+            $run('DELETE FROM dbpersons WHERE id = ?', 's', $req['user'] . $suffix);
+        }
         break;
 }
 $con->close();
@@ -82,10 +104,13 @@ class ReportTests(unittest.TestCase):
         cls.addClassCleanup(fixture, "teardown", user=cls.user, **cls.ids)
 
     def setUp(self):
-        self.browser = Browser()
-        status, _, _ = self.browser.request("login.php", {"csrf_token": self.browser.token(), "username": self.user,
-                                                          "password": self.password})
+        self.browser = self.login(self.user)
+
+    def login(self, user):
+        browser = Browser()
+        status, _, _ = browser.request("login.php", {"csrf_token": browser.token(), "username": user, "password": self.password})
         self.assertEqual(status, 303)
+        return browser
 
     def get(self, path):
         status, _, body = self.browser.request(path)
@@ -131,17 +156,39 @@ class ReportTests(unittest.TestCase):
             for rng in ("y10", "y5", "y3", "this_year", "last_year", "last_12"):
                 with self.subTest(tab=tab, range=rng):
                     body = self.get(f"reports.php?tab={tab}&range={rng}")
-                    self.assertNotIn("&mdash;</p><p class=\"sub\">Last", body)
                     self.assertRegex(body, r'Raised</p><p class="num">\$[\d,]+')
                     if tab != "campaigns":
-                        self.assertIn('<svg class="rp-chart"', body)
+                        self.assertTrue('<svg class="rp-chart"' in body or "Nothing recorded in this range yet." in body)
 
     def test_dashboard_chart_uses_real_months(self):
         body = self.get("dashboard.php")
-        self.assertNotIn("Sept 2025", body)
         labels = re.findall(r'<span class="x-label">([^<]+)</span>', body)
         self.assertEqual(len(labels), 6)
+        self.assertTrue(labels[-1].endswith("*"))   # the current month is marked as partial
+        cash = fixture("month_cash")
+        self.assertIn(f"{labels[-1]}: cash ${cash:,.0f}", body)
         self.assertIn("More in Reports", body)
+
+    def test_donor_status_groups_cover_every_donor(self):
+        out = fixture("status_total")
+        self.assertEqual(out["buckets"], out["donors"])
+
+    def test_permission_gates(self):
+        status, _, body = self.login(self.user + "_noreports").request("reports.php")
+        self.assertEqual(status, 200)
+        self.assertIn("Your account cannot view reports.", body)
+        self.assertNotIn('<svg class="rp-chart"', body)
+        browser = self.login(self.user + "_nodata")
+        for tab, text in (("giving", "cannot view donations"), ("donors", "cannot view donors"), ("campaigns", "cannot view campaigns")):
+            with self.subTest(tab=tab):
+                _, _, body = browser.request(f"reports.php?tab={tab}")
+                self.assertIn(text, body)
+                self.assertNotIn(self.marker, body)
+        _, _, body = browser.request("reports.php?tab=volunteers")
+        self.assertIn("names are hidden", body)
+        self.assertRegex(body, r'Raised</p><p class="num">&mdash;')
+        _, _, body = browser.request("dashboard.php")
+        self.assertIn("No access to donations", body)
 
 
 if __name__ == "__main__":

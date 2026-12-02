@@ -1,15 +1,16 @@
 <?php
 // Reports page and dashboard chart data.
 require_once __DIR__ . '/dbinfo.php';
+require_once __DIR__ . '/dbDonors.php';   // DONOR_ANONYMOUS_ID
 
 const REPORT_RANGES = ['y10' => 'Last 10 years', 'y5' => 'Last 5 years', 'y3' => 'Last 3 years',
                        'this_year' => 'This year', 'last_year' => 'Last year', 'last_12' => 'Last 12 months'];
 const REPORT_STATUSES = ['new' => 'New', 'active' => 'Active', 'lybunt' => 'LYBUNT', 'sybunt' => 'SYBUNT', 'inactive' => 'Inactive'];
 
 // Every gift with its donor and date: cash and non-cash, anonymous donor left out.
-const REPORT_GIFTS_SQL = "SELECT donorID AS donor, donation_date AS d FROM donations WHERE donation_date IS NOT NULL AND donorID <> 999
+const REPORT_GIFTS_SQL = "SELECT donorID AS donor, donation_date AS d FROM donations WHERE donation_date IS NOT NULL AND donorID <> " . DONOR_ANONYMOUS_ID . "
                           UNION ALL
-                          SELECT donor_id, date_received FROM non_cash_donations WHERE donor_id <> 999";
+                          SELECT donor_id, date_received FROM non_cash_donations WHERE donor_id <> " . DONOR_ANONYMOUS_ID;
 
 /**
  * The bars for a range: [['key' => '2025' | '2025-03', 'label', 'start' => 'Y-m-d', 'end' => 'Y-m-d' (exclusive),
@@ -37,8 +38,9 @@ function report_periods($range, $today = null) {
                       'start' => $m->format('Y-m-d'), 'end' => $m->modify('+1 month')->format('Y-m-d'),
                       'complete' => $m->format('Y-m') < $thisMonth];
     }
+    // Last year is over, so its trend is not projected into months that already have real figures.
     $after = $first->modify("+$count months");
-    return ['periods' => $periods, 'next' => $after->format($range === 'last_12' ? 'M y' : 'M'), 'by' => 'month'];
+    return ['periods' => $periods, 'next' => $range === 'last_year' ? null : $after->format($range === 'last_12' ? 'M y' : 'M'), 'by' => 'month'];
 }
 
 function report_query(mysqli $con, $sql, $types = '', ...$values) {
@@ -130,8 +132,8 @@ function report_tiles(array $p) {
 /** Donors with the most volunteer hours in the range. */
 function report_top_volunteers(array $p, $limit = 10) {
     $con = connect();
-    $rows = report_query($con, "SELECT TRIM(CONCAT_WS(' ', d.`first`, d.`last`)) AS name, SUM(v.hours) AS hours
-                                FROM volunteer_hours v JOIN donors d ON d.id = v.donor_id
+    $rows = report_query($con, "SELECT d.display_name AS name, SUM(v.hours) AS hours
+                                FROM volunteer_hours v JOIN donor_summary d ON d.id = v.donor_id
                                 WHERE v.activity_date >= ? AND v.activity_date < ?
                                 GROUP BY v.donor_id ORDER BY hours DESC, name LIMIT ?",
                          'ssi', $p['periods'][0]['start'], end($p['periods'])['end'], $limit);
@@ -183,10 +185,12 @@ function report_campaign_compare($campaignId) {
         $chosen = current(array_filter($all, fn($c) => (int) $c['id'] === $campaignId));
         $base = report_campaign_base($chosen['name']);
         $year = (int) $chosen['yr'];
+        // Every campaign of that name from the year before counts (a campaign entered twice is summed, not picked at random).
         $prev = array_values(array_filter($all, fn($c) => (int) $c['id'] !== $campaignId && (int) $c['yr'] === $year - 1
                                                           && report_campaign_base($c['name']) === $base));
-        $out = ['this' => report_campaign_totals($con, [$campaignId]), 'last' => $prev ? report_campaign_totals($con, [(int) $prev[0]['id']]) : null,
-                'this_label' => $chosen['name'], 'last_label' => $prev ? $prev[0]['name'] : '', 'year' => $year];
+        $out = ['this' => report_campaign_totals($con, [$campaignId]),
+                'last' => $prev ? report_campaign_totals($con, array_map(fn($c) => (int) $c['id'], $prev)) : null,
+                'this_label' => $chosen['name'], 'last_label' => implode(' + ', array_column($prev, 'name')), 'year' => $year];
     }
     mysqli_close($con);
     return $out;
@@ -222,7 +226,7 @@ function report_dashboard_months() {
         $r = report_query($con, "SELECT (SELECT COALESCE(SUM(amount), 0) FROM donations WHERE donation_date >= ? AND donation_date < ?) AS cash,
                                         (SELECT COALESCE(SUM(estimated_value), 0) FROM non_cash_donations WHERE date_received >= ? AND date_received < ?) AS noncash",
                           'ssss', $s, $e, $s, $e)[0];
-        $out[] = ['label' => $m->format('M Y'), 'cash' => (float) $r['cash'], 'noncash' => (float) $r['noncash']];
+        $out[] = ['label' => $m->format('M Y') . ($m->format('Y-m') === date('Y-m') ? '*' : ''), 'cash' => (float) $r['cash'], 'noncash' => (float) $r['noncash']];
     }
     mysqli_close($con);
     return $out;

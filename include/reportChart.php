@@ -20,14 +20,16 @@ function report_chart(array $labels, array $stack, array $trends, array $opts) {
     $slotW = $plotW / max(1, $slots);
     $barW = min(64, $slotW * 0.62);
 
+    // The axis fits the bars; a trend line that runs higher is clipped at the top of the chart.
     $max = 0;
     for ($i = 0; $i < $n; $i++) { $max = max($max, array_sum(array_map(fn($s) => (float) $s['values'][$i], $stack))); }
-    foreach ($trends as $t) { if ($t['fn']) { for ($i = 0; $i < $slots; $i++) { $max = max($max, $t['fn']($i)); } } }
-    $max = report_nice_max($max);
-    $y = fn($v) => $top + $plotH - $plotH * min(1, $v / $max);
+    if ($max <= 0) { return '<p class="chart-empty">Nothing recorded in this range yet.</p>'; }
+    $max = report_nice_max($max * 1.1);
+    $y = fn($v) => $top + $plotH - $plotH * $v / $max;
     $cx = fn($i) => $left + $slotW * ($i + 0.5);
 
-    $svg = '<svg class="rp-chart" viewBox="0 0 ' . $w . ' ' . $h . '" role="img" aria-label="' . h($opts['title']) . '">';
+    $svg = '<svg class="rp-chart" viewBox="0 0 ' . $w . ' ' . $h . '" role="img" aria-label="' . h($opts['title']) . '">'
+         . '<defs><clipPath id="rp-plot"><rect x="' . $left . '" y="' . $top . '" width="' . $plotW . '" height="' . $plotH . '"/></clipPath></defs>';
     $ticks = 4;
     foreach ([5, 4] as $t) {
         $step = $max / $t;
@@ -62,9 +64,9 @@ function report_chart(array $labels, array $stack, array $trends, array $opts) {
         if (!$t['fn']) { continue; }
         $pts = [];
         for ($i = 0; $i < $slots; $i++) { $pts[] = round($cx($i), 1) . ',' . round($y($t['fn']($i)), 1); }
-        $svg .= '<polyline class="trend" points="' . implode(' ', $pts) . '" stroke="' . h($t['color']) . '"'
-              . ($t['dash'] ?? '' ? ' stroke-dasharray="' . h($t['dash']) . '"' : '') . '><title>' . h($t['name'] . ', projected '
-              . ($opts['next'] ?? '') . ': ' . $fmt($t['fn']($slots - 1))) . '</title></polyline>';
+        $svg .= '<polyline class="trend" clip-path="url(#rp-plot)" points="' . implode(' ', $pts) . '" stroke="' . h($t['color']) . '"'
+              . ($t['dash'] ?? '' ? ' stroke-dasharray="' . h($t['dash']) . '"' : '') . '><title>' . h($t['name'] . (isset($opts['next']) ? ', projected ' . $opts['next'] . ': ' . $fmt($t['fn']($slots - 1)) : ''))
+              . '</title></polyline>';
     }
     $svg .= '<line class="axis-line" x1="' . $left . '" x2="' . ($w - $right) . '" y1="' . ($top + $plotH) . '" y2="' . ($top + $plotH) . '"/>';
     return $svg . '</svg>';

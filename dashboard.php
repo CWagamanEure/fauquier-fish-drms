@@ -69,7 +69,9 @@ $chart = null;
 if ($canDonations) {
   try {
     $chart = report_dashboard_months();
-    $chartMax = report_nice_max(max(array_map(fn($m) => $m['cash'] + $m['noncash'], $chart)));
+    $chartTop = max(array_map(fn($m) => $m['cash'] + $m['noncash'], $chart));
+    $chartEmpty = $chartTop <= 0;
+    $chartMax = report_nice_max(max($chartTop, 1000));
   } catch (mysqli_sql_exception $e) {
     error_log('dashboard.php chart: ' . $e->getMessage());
   }
@@ -178,7 +180,7 @@ fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
               <?php endforeach; ?>
             </div>
           </div>
-          <p class="x-title">Each month next to the same month last year &middot; <a href="reports.php">More in Reports</a></p>
+          <p class="x-title">Each month next to the same month last year<?= $chartEmpty ? '' : ' &middot; * so far this month' ?> &middot; <a href="reports.php">More in Reports</a></p>
           <?php endif; ?>
         </div>
 
