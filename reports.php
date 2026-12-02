@@ -95,11 +95,11 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
         <h2 class="rp-title">Giving by <?= $per ?></h2>
         <p class="rp-note">Cash gifts and the estimated value of non-cash gifts. Trend lines follow the complete <?= $per ?>s<?= $p['next'] ? ' and continue one ' . $per . ' ahead' : '' ?>.<?= count(array_filter($complete)) === 2 ? ' With only two complete ' . $per . 's the trend is a rough guide.' : '' ?></p>
         <?= report_chart($labels, [
-              ['name' => 'Cash', 'color' => '#458c9c', 'values' => $giving['cash']],
-              ['name' => 'Non-cash (est.)', 'color' => '#f2c744', 'values' => $giving['noncash']],
+              ['name' => 'Cash', 'color' => '#2a7f92', 'values' => $giving['cash']],
+              ['name' => 'Non-cash (est.)', 'color' => '#e8b630', 'values' => $giving['noncash']],
             ], [
-              ['name' => 'Cash trend', 'color' => '#1d2e44', 'dash' => '8 5', 'fn' => report_trend($giving['cash'], $complete)],
-              ['name' => 'Non-cash trend', 'color' => '#b88a00', 'dash' => '2 5', 'fn' => report_trend($giving['noncash'], $complete)],
+              ['name' => 'Cash trend', 'color' => '#1d2e44', 'dash' => '8 5', 'fn' => report_trend($giving['cash'], $complete), 'label' => true],
+              ['name' => 'Non-cash trend', 'color' => '#a87a00', 'dash' => '2 5', 'fn' => report_trend($giving['noncash'], $complete), 'label' => true],
             ], ['format' => $money, 'next' => $p['next'], 'title' => 'Giving by ' . $per]) ?>
         <div class="legend">
           <span><i class="c1"></i>Cash</span><span><i class="c2"></i>Non-cash (est.)</span>
@@ -107,20 +107,20 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
           <?php if (in_array(false, $complete, true)): ?><span class="muted">* so far</span><?php endif; ?>
         </div>
         <div class="rp-stats">
-          <div><p class="label">Total cash</p><p class="num"><?= h($money(array_sum($giving['cash']))) ?></p></div>
-          <div><p class="label">Total non-cash (est.)</p><p class="num"><?= h($money(array_sum($giving['noncash']))) ?></p></div>
-          <div><p class="label">Change<?= $cmpLabel ? ' ' . h($cmpLabel) : '' ?></p><p class="num"><?= $pct($sum['prev'] === null ? null : $change($sum['last'], $sum['prev'])) ?></p></div>
-          <div><p class="label">Average per <?= $per ?></p><p class="num"><?= $sum['avg'] === null ? '&mdash;' : h($money($sum['avg'])) ?></p></div>
+          <div><p class="label">Total cash</p><p class="num"><?= h($money(array_sum($giving['cash']))) ?></p><p class="sub"><?= h(strtolower(REPORT_RANGES[$range])) ?></p></div>
+          <div><p class="label">Total non-cash (est.)</p><p class="num"><?= h($money(array_sum($giving['noncash']))) ?></p><p class="sub"><?= h(strtolower(REPORT_RANGES[$range])) ?></p></div>
+          <div><p class="label">Change<?= $cmpLabel ? ' ' . h($cmpLabel) : '' ?></p><?php $gc = $sum['prev'] === null ? null : $change($sum['last'], $sum['prev']); ?><p class="num"><?= $pct($gc) ?></p><p class="sub<?= $gc === null || $gc == 0 ? '' : ($gc > 0 ? ' up' : ' down') ?>">cash and non-cash</p></div>
+          <div><p class="label">Average per <?= $per ?></p><p class="num"><?= $sum['avg'] === null ? '&mdash;' : h($money($sum['avg'])) ?></p><p class="sub">complete <?= $per ?>s</p></div>
         </div>
 
         <?php elseif ($tab === 'donors'):
-          $colors = ['new' => '#8fc1a9', 'active' => '#1d2e44', 'lybunt' => '#458c9c', 'sybunt' => '#f2c744', 'inactive' => '#b9bdb3'];
+          $colors = ['new' => '#e0a92a', 'active' => '#1d4f5c', 'lybunt' => '#3a8fa1', 'sybunt' => '#7ab6c2', 'inactive' => '#e2ded2'];
           $stack = $trends = [];
           foreach (['inactive', 'sybunt', 'lybunt', 'active', 'new'] as $k) {
             $stack[] = ['name' => REPORT_STATUSES[$k], 'color' => $colors[$k], 'values' => $status[$k]];
           }
           foreach (REPORT_STATUSES as $k => $label) {
-            $trends[] = ['name' => "$label trend", 'color' => $k === 'inactive' ? '#7c8077' : $colors[$k], 'dash' => '3 5', 'fn' => report_trend($status[$k], $complete)];
+            $trends[] = ['name' => "$label trend", 'color' => $k === 'inactive' ? '#7c8077' : ($k === 'new' ? '#a87a00' : $colors[$k]), 'dash' => '3 5', 'fn' => report_trend($status[$k], $complete)];
           }
           $totals = array_map(fn($i) => array_sum(array_column(array_map(fn($k) => $status[$k], array_keys(REPORT_STATUSES)), $i)), array_keys($labels));
           $firstI = 0; $lastI = count($labels) - 1; ?>
@@ -134,7 +134,7 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
         </div>
         <div class="rp-stats">
           <div><p class="label">Total donors (<?= h($labels[$lastI]) ?>)</p><p class="num"><?= h($count($totals[$lastI])) ?></p>
-            <p class="sub"><?= $pct($change($totals[$lastI], $totals[$firstI])) ?> since <?= h($labels[$firstI]) ?></p></div>
+            <?php $tc = $change($totals[$lastI], $totals[$firstI]); ?><p class="sub<?= $tc === null || $tc == 0 ? '' : ($tc > 0 ? ' up' : ' down') ?>"><?= $pct($tc) ?> since <?= h($labels[$firstI]) ?></p></div>
           <?php foreach (['active', 'lybunt', 'sybunt', 'inactive'] as $k): $d = $status[$k][$lastI] - $status[$k][$firstI]; ?>
           <div><p class="label"><?= h(REPORT_STATUSES[$k]) ?></p><p class="num"><?= h($count($status[$k][$lastI])) ?></p>
             <p class="sub<?= $d === 0 ? '' : (($d > 0) === ($k === 'active') ? ' up' : ' down') ?>"><?= $d > 0 ? '+' : ($d < 0 ? '&minus;' : '') ?><?= abs($d) ?> since <?= h($labels[$firstI]) ?></p></div>
@@ -164,7 +164,7 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
             <div class="cmp-row"><span class="who"><?= $compare['year'] - 1 ?></span><div class="bar"><i class="c3" style="width:<?= round($then / $top * 100, 1) ?>%"></i></div><span class="val"><?= h($fmt($then)) ?></span></div>
             <?php endif; ?>
             <div class="cmp-row"><span class="who"><?= $compare['year'] ?></span><div class="bar"><i class="c1" style="width:<?= round($now / $top * 100, 1) ?>%"></i></div><span class="val"><?= h($fmt($now)) ?></span></div>
-            <?php if ($then !== null): ?><p class="sub"><?= $pct($change($now, $then)) ?> from <?= $compare['year'] - 1 ?></p><?php endif; ?>
+            <?php if ($then !== null): $cc = $change($now, $then); ?><p class="sub<?= $cc === null || $cc == 0 ? '' : ($cc > 0 ? ' up' : ' down') ?>"><?= $pct($cc) ?> from <?= $compare['year'] - 1 ?></p><?php endif; ?>
           </div>
           <?php endforeach; ?>
         </div>
@@ -173,12 +173,12 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
         <?php else: $sum = rep_summary($hours, $complete); ?>
             <h2 class="rp-title">Volunteer hours by <?= $per ?></h2>
             <p class="rp-note">All logged hours</p>
-            <?= report_chart($labels, [['name' => 'Hours', 'color' => '#458c9c', 'values' => $hours]], [],
+            <?= report_chart($labels, [['name' => 'Hours', 'color' => '#2a7f92', 'values' => $hours]], [],
                              ['format' => $hrs, 'title' => 'Volunteer hours by ' . $per]) ?>
             <?php if (in_array(false, $complete, true)): ?><div class="legend"><span class="muted">* so far</span></div><?php endif; ?>
             <div class="rp-stats">
-              <div><p class="label">Total hours</p><p class="num"><?= h($hrs(array_sum($hours))) ?></p></div>
-              <div><p class="label">Average per <?= $per ?></p><p class="num"><?= $sum['avg'] === null ? '&mdash;' : h($hrs($sum['avg'])) ?></p></div>
+              <div><p class="label">Total hours</p><p class="num"><?= h($hrs(array_sum($hours))) ?></p><p class="sub"><?= h(strtolower(REPORT_RANGES[$range])) ?></p></div>
+              <div><p class="label">Average per <?= $per ?></p><p class="num"><?= $sum['avg'] === null ? '&mdash;' : h($hrs($sum['avg'])) ?></p><p class="sub">complete <?= $per ?>s</p></div>
             </div>
             <h2 class="rp-title rp-gap">Top volunteers</h2>
             <p class="rp-note">Most hours in this range</p>

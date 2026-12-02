@@ -65,9 +65,9 @@ function fishnet_open($pageTitle, $activePage, $pageCss = []) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FISH NET | <?= htmlspecialchars($pageTitle) ?></title>
   <link rel="icon" type="image/png" href="images/fish-logo.png">
-  <link rel="stylesheet" href="css/fishnet.css">
+  <link rel="stylesheet" href="css/fishnet.css?v=<?= @filemtime(__DIR__ . '/../css/fishnet.css') ?>">
 <?php foreach ((array) $pageCss as $css): ?>
-  <link rel="stylesheet" href="css/<?= $css ?>">
+  <link rel="stylesheet" href="css/<?= $css ?>?v=<?= @filemtime(__DIR__ . '/../css/' . $css) ?>">
 <?php endforeach; ?>
 </head>
 <body>
