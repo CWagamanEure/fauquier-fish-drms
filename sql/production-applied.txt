@@ -5,6 +5,8 @@
 # 015-018 were applied by hand (MySQL 8 port) on 2026-11-16 02:03 UTC; see the pull request for the SQL.
 # 019_expenses.sql (its CREATE TABLE as written, no MySQL 8 port needed) and 019_drop_unused_casa_tables.sql
 # were applied through phpMyAdmin on 2026-11-30 UTC; the pull request has the times, the SQL and the checks.
+# 020-023 were applied through phpMyAdmin on 2026-12-02 UTC by Claude Code in the owner's session, at the owner's
+# request. Only port: 023's ADD COLUMN IF NOT EXISTS became ADD COLUMN. The pull request has the SQL and the checks.
 # This file, not the schema_migrations table on the server, is the record for production.
 001_users_and_permissions.sql
 002_donations_cash_fields.sql
@@ -26,3 +28,7 @@
 018_import_batches.sql
 019_drop_unused_casa_tables.sql
 019_expenses.sql
+020_non_cash_category_values.sql
+021_item_value_years.sql
+022_import_review.sql
+023_import_review_kind.sql
