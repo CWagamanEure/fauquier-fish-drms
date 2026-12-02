@@ -5,6 +5,7 @@ require_once 'include/permissions.php';
 require_once 'database/dbinfo.php';
 require_once 'database/dbReports.php';
 require_once 'include/reportChart.php';
+require_once 'database/dbImports.php';
 require_once 'database/dbUsers.php';   // user_role_label() for the welcome row (UF2-169)
 
 // ---------- This month's numbers for the three stat cards ----------
@@ -74,6 +75,16 @@ if ($canDonations) {
     $chartMax = report_nice_max(max($chartTop, 1000));
   } catch (mysqli_sql_exception $e) {
     error_log('dashboard.php chart: ' . $e->getMessage());
+  }
+}
+$reviewCount = null;
+$reviewError = false;
+if (array_filter(array_keys(IMPORT_TYPES), 'import_can')) {
+  try {
+    $reviewCount = import_review_count();
+  } catch (mysqli_sql_exception $e) {
+    error_log('dashboard.php review count: ' . $e->getMessage());
+    $reviewError = true;
   }
 }
 function dash_num($n) { return rtrim(rtrim(number_format((float) $n, 1), '0'), '.'); }
@@ -146,12 +157,19 @@ fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
           <p class="big"><?= $statsError || !$canHours ? '&mdash;' : dash_num($stats['hours']) ?></p>
           <p class="sub"><?= !$canHours ? 'No access to volunteer records' : ($statsError ? 'Could not load' : $stats['volunteers'] . ' volunteer' . ($stats['volunteers'] === 1 ? '' : 's') . ' this month') ?></p>
         </div>
+        <?php if ($reviewCount === null): ?>
         <div class="card stat alert">
-          <!-- not in this sprint (FAKE) -->
-          <p class="label">The last Import had</p>
-          <p class="big">9</p>
-          <p class="sub">Entry conflicts that still need to be resolved</p>
+          <p class="label">Imports</p>
+          <p class="big">&mdash;</p>
+          <p class="sub"><?= $reviewError ? 'Could not load' : 'No access to imports' ?></p>
         </div>
+        <?php else: ?>
+        <a class="card stat alert stat-link" href="dataImports.php#needs-review">
+          <p class="label">Imports need review</p>
+          <p class="big"><?= number_format($reviewCount) ?></p>
+          <p class="sub"><?= $reviewCount === 1 ? 'Row' : 'Rows' ?> waiting to be fixed &rarr;</p>
+        </a>
+        <?php endif; ?>
       </section>
 
       <section class="lower">

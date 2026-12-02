@@ -18,7 +18,7 @@ if (!import_can($type)) {
     exit;
 }
 $counts = import_batch_counts((int) $batch['id']);
-$problems = import_batch_rows((int) $batch['id'], ['error', 'duplicate']);
+$problems = import_batch_rows((int) $batch['id'], ['error', 'duplicate', 'review']);
 $ready = $batch['status'] === 'checked' ? import_batch_rows((int) $batch['id'], ['ready']) : [];
 $checked = $batch['status'] === 'checked';   // 'importing' (in progress or interrupted) shows like a finished import
 $label = IMPORT_TYPES[$type]['label'];
@@ -42,17 +42,22 @@ fishnet_open('Import ' . $label, 'imports', ['donor.css', 'forms.css', 'imports.
         <?php endif; ?>
         <div class="tile<?= $counts['error'] ? ' warn' : '' ?>"><p class="label">Errors</p><p class="num"><?= $counts['error'] ?></p><p class="sub">need fixing</p></div>
         <div class="tile<?= $counts['duplicate'] ? ' warn' : '' ?>"><p class="label">Possible duplicates</p><p class="num"><?= $counts['duplicate'] ?></p><p class="sub">already in FISH Net</p></div>
-        <div class="tile"><p class="label">Skipped</p><p class="num"><?= $counts['skipped'] ?></p><p class="sub">set aside</p></div>
+        <div class="tile"><p class="label">Skipped for now</p><p class="num"><?= $counts['review'] ?></p><p class="sub">waiting in Needs review</p></div>
       </section>
 
+      <?php if (fish_str($_GET, 'review') === 'later'): ?>
+      <div class="form-success" role="status">Row moved to Needs review. You can import the rest now and fix it later from Data &amp; Imports.</div>
+      <?php elseif (ctype_digit(fish_str($_GET, 'donor_added'))): ?>
+      <div class="form-success" role="status">Donor added and linked to the row.</div>
+      <?php endif; ?>
       <?php if (fish_str($_GET, 'done') !== ''): ?>
-      <div class="form-success" role="status">Imported <?= $counts['imported'] ?> <?= $counts['imported'] === 1 ? 'row' : 'rows' ?>.<?= $counts['error'] + $counts['duplicate'] ? ' The rest are in Needs review below and on Data &amp; Imports.' : '' ?></div>
+      <div class="form-success" role="status">Imported <?= $counts['imported'] ?> <?= $counts['imported'] === 1 ? 'row' : 'rows' ?>.<?= $counts['error'] + $counts['duplicate'] + $counts['review'] ? ' The rest are in Needs review below and on Data &amp; Imports.' : '' ?></div>
       <?php endif; ?>
 
       <?php if ($checked): ?>
       <section class="card table-card data-section">
         <h2 class="section-title">Nothing is saved yet</h2>
-        <p class="section-note">Import adds the <?= $counts['ready'] ?> ready <?= $counts['ready'] === 1 ? 'row' : 'rows' ?>. Rows with errors or possible duplicates are not added; you can fix them below now, or later from Needs review.</p>
+        <p class="section-note">Import adds the <?= $counts['ready'] ?> ready <?= $counts['ready'] === 1 ? 'row' : 'rows' ?>. Rows with errors or possible duplicates are not added. Fix them below now, or Skip them to fix later from Needs review on Data &amp; Imports.</p>
         <div class="preview-actions">
           <form method="post" action="importHandler.php">
             <?= auth_csrf_field() ?><input type="hidden" name="action" value="import"><input type="hidden" name="batch" value="<?= (int) $batch['id'] ?>">
@@ -72,17 +77,19 @@ fishnet_open('Import ' . $label, 'imports', ['donor.css', 'forms.css', 'imports.
           <table>
             <thead><tr><th>Row</th><th>Data</th><th>Problem</th><th></th></tr></thead>
             <tbody>
-              <?php foreach ($problems as $r): $dup = $r['status'] === 'duplicate'; ?>
+              <?php foreach ($problems as $r): $dup = import_row_is_duplicate($r); $later = $r['status'] === 'review'; ?>
               <tr>
                 <td><?= (int) $r['sheet_row'] ?></td>
                 <td><?= h(import_row_summary($type, $r['data'])) ?></td>
-                <td class="problem"><span class="issue <?= $dup ? 'dup' : 'error' ?>"><?= $dup ? 'Possible duplicate' : 'Error' ?></span><span class="sub"><?= h((string) $r['problem']) ?></span></td>
+                <td class="problem"><span class="issue <?= $dup ? 'dup' : 'error' ?>"><?= $dup ? 'Possible duplicate' : 'Error' ?></span><?php if ($later): ?> <span class="issue later">Skipped for now</span><?php endif; ?><span class="sub"><?= h((string) $r['problem']) ?></span></td>
                 <td class="actions">
                   <a class="edit" href="importFix.php?row=<?= (int) $r['id'] ?>&amp;back=preview">Fix</a>
                   <?php if ($dup): ?>
                   <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="force"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><input type="hidden" name="back" value="preview"><button type="submit" class="edit">Import anyway</button></form>
                   <?php endif; ?>
+                  <?php if (!$later): ?>
                   <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><input type="hidden" name="back" value="preview"><button type="submit" class="edit">Skip</button></form>
+                  <?php endif; ?>
                 </td>
               </tr>
               <?php endforeach; ?>
