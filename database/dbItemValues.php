@@ -1,5 +1,7 @@
 <?php
-// Item values per category and fiscal year (UF2-170).
+// Item values per category and fiscal year (UF2-170). The fiscal year is the calendar year; the oldest listed year
+// also covers every earlier year. Every statement is prepared, and a category or year from the request is checked
+// against DONATION_CATEGORY_LABELS / item_value_years before any query.
 require_once __DIR__ . '/dbinfo.php';
 require_once __DIR__ . '/dbDonations.php';
 
@@ -100,6 +102,10 @@ function item_values_read_post(array $post, array $years) {
     return [$year, $category, $value, $per, $scope];
 }
 
+// Saves the rate and sets estimated_value = rate x quantity (per item) or x weight_lbs (per lb) on the year's gifts
+// in one transaction; 'blank' only fills gifts with no value. The rate is CAST to DECIMAL so the multiply and ROUND
+// are exact (a plain string bind multiplies in DOUBLE and rounds some half cents down, e.g. 1.25 x 2.50 = 3.12).
+// Returns ['updated', 'skipped' (per lb gifts with no weight)] or ['too_large' => true], saving nothing then.
 function item_values_apply(array $years, $year, $category, $value, $per, $scope, $userId) {
     $measure = $per === 'lb' ? 'weight_lbs' : 'quantity';
     $blankOnly = $scope === 'blank' ? ' AND estimated_value IS NULL' : '';

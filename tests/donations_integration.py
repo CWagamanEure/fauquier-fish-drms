@@ -850,7 +850,9 @@ class DonationPagesTests(unittest.TestCase):
         self.assertEqual(fixture("iv_values", category="hygiene_products", ids=ids), before)
         years = fixture("iv_years")
         self.assertNotIn("add_year", body)
-        self.assertEqual(self.post(viewer, "itemValues.php", {"action": "add_year"})[0], 403)
+        for role in ("viewer", "noview"):
+            with self.subTest(add_year=role):
+                self.assertEqual(self.post(self.login(role), "itemValues.php", {"action": "add_year"})[0], 403)
         self.assertEqual(fixture("iv_years"), years)
 
     def test_item_values_only_change_gifts_in_the_chosen_year(self):
@@ -878,6 +880,18 @@ class DonationPagesTests(unittest.TestCase):
         _, body = self.get(staff, "itemValues.php?year=2024")
         self.assertIn("Current: $1.00 per item", body)
         self.assertIn("on or before Dec 31, 2024", body)
+
+    def test_add_donation_gets_rates_for_new_gifts_only(self):
+        ids = self.item_values_setup()
+        staff = self.login("staff")
+        self.assertEqual(self.iv_post(staff, year="2025", value="0.35", per="lb", scope="blank")[0], 303)
+        _, body = self.get(staff, "addDonation.php?kind=noncash")
+        rates = embedded(body, "ITEM_RATES")
+        self.assertIn(2025, rates["years"])
+        self.assertEqual(rates["rates"]["2025"]["hygiene_products"], {"value": 0.35, "per": "lb"})
+        self.assertIn('id="estNote"', body)
+        _, body = self.get(staff, f"addDonation.php?kind=noncash&id={ids[2]}")
+        self.assertEqual(embedded(body, "ITEM_RATES"), {"years": [], "rates": {}})
 
     def test_item_values_add_next_year(self):
         self.item_values_setup()

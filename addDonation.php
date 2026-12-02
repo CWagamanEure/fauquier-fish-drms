@@ -136,7 +136,8 @@ $storedForCard = $stored ? ['campaign' => $stored['campaign_id'] === null ? null
 $title = $editing ? 'Edit donation' : 'Add donation';
 $saved = fish_str($_GET, 'saved') === '1';
 $itemRates = ['years' => [], 'rates' => (object) []];
-if ($canWrite && !($editing && $kind === 'cash')) {
+// Rates only fill new gifts; an edited gift keeps its stored value, blank included.
+if ($canWrite && !$editing) {
   try {
     $itemRates = ['years' => item_values_years(), 'rates' => (object) item_values_all_rates()];
   } catch (mysqli_sql_exception $e) {

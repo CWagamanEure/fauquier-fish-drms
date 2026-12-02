@@ -179,21 +179,29 @@
     return r ? { ...r, year, label: year === years[0] ? `${year} and earlier` : String(year) } : null;
   }
 
+  // rate x measure rounded half up in whole cents, the same as Apply's DECIMAL ROUND on itemValues.php.
+  function estimate(r) {
+    const measure = num(r.per === 'lb' ? 'weight_lbs' : 'quantity');
+    if (measure <= 0) return null;
+    const tenThousandths = Math.round(r.value * 100) * Math.round(measure * 100);
+    return (Math.floor((tenThousandths + 50) / 100) / 100).toFixed(2);
+  }
+
   function fillEstimate() {
     const field = $('estValue');
     const note = $('estNote');
     const userTyped = field.value.trim() !== '' && field.value !== lastAuto;
     const r = rateFor($('itemDate').value, $('category').value);
-    const measure = r ? num(r.per === 'lb' ? 'weight_lbs' : 'quantity') : 0;
+    const value = r ? estimate(r) : null;
     if (userTyped) { note.hidden = true; return; }
-    if (!r || measure <= 0) {
+    if (value === null) {
       if (field.value === lastAuto) field.value = '';
       lastAuto = null;
       note.hidden = true;
       updateCampaign();
       return;
     }
-    lastAuto = (Math.round(r.value * measure * 100) / 100).toFixed(2);
+    lastAuto = value;
     field.value = lastAuto;
     note.textContent = `${CATEGORY_LABEL($('category').value)} rate for ${r.label}: ${money(r.value)} per ${r.per}. Type a value to change it.`;
     note.hidden = false;
@@ -219,5 +227,8 @@
   showNet();
   if (CHOSEN_DONOR) chooseDonor(CHOSEN_DONOR);
   refresh();
-  if (!$('estValue').value.trim()) fillEstimate();
+  // A value echoed back after a failed save or a restored draft counts as auto-filled when it still matches the rate.
+  const loaded = rateFor($('itemDate').value, $('category').value);
+  if (loaded && $('estValue').value === estimate(loaded)) lastAuto = $('estValue').value;
+  if (!$('estValue').value.trim() || lastAuto !== null) fillEstimate();
 })();

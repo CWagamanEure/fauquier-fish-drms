@@ -1,5 +1,8 @@
 <?php
-// Item values by fiscal year (UF2-170).
+// Item values by fiscal year (UF2-170). Reading needs donations view; Apply and Add year need donations view and edit,
+// like every other donation write, because Apply rewrites non_cash_donations.estimated_value (so it is gated on the
+// donations area, not data_import). Adding a category is still front end only: categories are the ENUM on
+// non_cash_donations.category, so a new one needs a categories table (a later ticket).
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbItemValues.php';
@@ -75,6 +78,7 @@ if ($canView && !$loadError && $year !== null) {
 }
 $yearLabel = $year === null ? '' : item_values_year_label($years, $year);
 $justAdded = !empty($_GET['added']) && $year !== null;
+$missingYear = $years && end($years) < (int) date('Y');
 
 // Message after a successful Apply, e.g. "Canned food: 12 items updated."
 $applied = is_string($_GET['applied'] ?? null) && isset(DONATION_CATEGORY_LABELS[$_GET['applied']]) ? $_GET['applied'] : null;
@@ -104,6 +108,7 @@ fishnet_open('Item values', 'imports', ['donor.css', 'forms.css', 'itemValues.cs
         if ($skippedCount): ?> <?= number_format($skippedCount) ?> skipped because they have no weight recorded.<?php endif; ?></div>
       <?php endif; ?>
 
+      <?php if ($missingYear): ?><div class="notice" role="status"><?= (int) date('Y') ?> has no rates yet, so new gifts from this year are not valued. Use &ldquo;+ Add <?= item_values_next_year($years) ?>&rdquo; below.</div><?php endif; ?>
       <?php if ($justAdded): ?><div class="notice" role="status"><?= h($yearLabel) ?> added. Set its rates below.</div><?php endif; ?>
 
       <nav class="iv-years" aria-label="Fiscal year">
