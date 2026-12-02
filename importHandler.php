@@ -46,7 +46,9 @@ function bulk_uploaded_files($f) {
     foreach ($f['name'] as $i => $name) {
         $err = (int) ($f['error'][$i] ?? UPLOAD_ERR_NO_FILE);
         if ($err === UPLOAD_ERR_NO_FILE) { continue; }
-        $out[] = ['name' => basename((string) $name), 'tmp' => (string) ($f['tmp_name'][$i] ?? ''), 'error' => $err, 'size' => (int) ($f['size'][$i] ?? 0)];
+        $name = basename((string) $name);
+        $out[] = ['name' => $name, 'extension' => strtolower(pathinfo($name, PATHINFO_EXTENSION)),
+                  'tmp' => (string) ($f['tmp_name'][$i] ?? ''), 'error' => $err, 'size' => (int) ($f['size'][$i] ?? 0)];
     }
     return $out;
 }
@@ -60,7 +62,7 @@ function bulk_handle_upload(array $f, $bulkId, $user) {
         return $fail('The file is too big (' . (int) (IMPORT_BULK_MAX_BYTES / 1048576) . ' MB at most).');
     }
     if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp'])) { return $fail('The file could not be uploaded. Choose it again.'); }
-    $workbook = import_read_workbook($f['tmp'], strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)), $f['name']);
+    $workbook = import_read_workbook($f['tmp'], $f['extension'], $f['name']);
     @unlink($f['tmp']);   // the file itself is never kept; only the checked rows are stored
     if ($workbook['error'] !== null) { return $fail($workbook['error']); }
     return bulk_process_file($workbook, $f['name'], $bulkId, $user);

@@ -82,8 +82,9 @@ function bulk_match_donor(array $form) {
 /** Applies the donor matching rule to one checked donors row. $new collects the people this file will create. */
 function bulk_apply_donor_rule(array $r, array &$new) {
     if ($r['status'] === 'error') { return $r; }
-    if ($r['status'] === 'duplicate' && $r['match'] === null) { return $r; }   // the same row twice in this file
+    $fileDuplicate = $r['status'] === 'duplicate' && $r['match'] === null;
     $m = bulk_match_donor($r['form']);
+    if ($fileDuplicate && $m['kind'] === 'none') { return $r; }
     if ($m['kind'] === 'exact') {
         $r['status'] = 'skipped'; $r['errors'] = [$m['why']]; $r['match'] = $m['id'];
     } elseif ($m['kind'] === 'conflict') {

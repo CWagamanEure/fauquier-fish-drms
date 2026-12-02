@@ -409,7 +409,8 @@ class ConverterTests(unittest.TestCase):
 
     def test_benevity(self):
         def row(**kw):
-            return {**rowdict(BENEVITY_HEADERS), "Disbursement Date": "2025-04-01T00:00:00Z", "Payment Method": "EFT", "Donation Currency": "USD", **kw}
+            return rowdict(BENEVITY_HEADERS, Disbursement_Date="2025-04-01T00:00:00Z", Payment_Method="EFT",
+                          Donation_Currency="USD", **kw)
         rows = [
             row(Transaction_ID="T1", Donation_Date="2025-03-04T16:25:06Z", Donation_Amount="10", Match_Amount="0", Cause_Support_Fee="0.29",
                 Donation_Type="User Donation", Donor_First_Name="Bea", Donor_Last_Name="Giver", Donor_Email="bea@x.test", Company_Name="Company A"),
@@ -606,7 +607,8 @@ class BulkImportTests(unittest.TestCase):
     def benevity_file(self, name="benevity.xlsx"):
         m = self.marker
         def row(**kw):
-            return {**rowdict(BENEVITY_HEADERS), "Disbursement Date": "2025-04-01T00:00:00Z", "Payment Method": "EFT", "Donation Currency": "USD", **kw}
+            return rowdict(BENEVITY_HEADERS, Disbursement_Date="2025-04-01T00:00:00Z", Payment_Method="EFT",
+                           Donation_Currency="USD", **kw)
         rows = [
             row(Transaction_ID=f"BEN-{m}-1", Donation_Date="2025-03-04T16:25:06Z", Donation_Amount="10", Match_Amount="0", Cause_Support_Fee="0.29", Donation_Type="User Donation",
                 Donor_First_Name="Bea", Donor_Last_Name="Giver" + m, Donor_Email=f"{m}-bea@example.test", Company_Name="Company A"),
@@ -670,7 +672,7 @@ class BulkImportTests(unittest.TestCase):
         fresh = self.donor(snap, email=f"{m}-fresh@example.test")
         self.assertEqual((fresh["is_volunteer"], fresh["email_updates"], fresh["do_not_contact"]), (1, 1, 0))   # merged from the Donations sheet
         bounced = self.donor(snap, last="Bounce" + m)
-        self.assertEqual(bounced["email"], "")
+        self.assertIsNone(bounced["email"])
         self.assertIn("Email bounced", bounced["notes"])
         church = self.donor(snap, org_name=f"First Church {m}")
         self.assertEqual(church["donor_type"], "organization")
@@ -744,13 +746,13 @@ class BulkImportTests(unittest.TestCase):
         self.assertIn(f"importBulk.php?bulk={bulk}", body)
 
         status, headers = self.row_action("skip", changed["id"])
-        self.assertEqual((status, headers["Location"]), (303, f"importBulk.php?bulk={bulk}&review=skipped"))
+        self.assertEqual((status, headers["Location"]), (303, f"importBulk.php?bulk={bulk}&review=later"))
         status, headers = self.row_action("force", solo["id"])                         # Import anyway
         self.assertEqual(status, 303)
         self.assertTrue(headers["Location"].startswith(f"importBulk.php?bulk={bulk}"))
         snap = self.snap()
         states = {r["id"]: r["status"] for r in snap["rows"]}
-        self.assertEqual((states[changed["id"]], states[solo["id"]]), ("skipped", "ready"))
+        self.assertEqual((states[changed["id"]], states[solo["id"]]), ("review", "ready"))
         self.act("bulk_import", bulk)
         snap = self.snap()
         solos = [d for d in snap["donors"] if d["last"] == "Solo" + self.marker]

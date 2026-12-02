@@ -49,7 +49,6 @@ function ben_convert(array $workbook) {
             $match = (float) import_number(ben_cell($row, 'Match Amount'));
             $amount = $isMatch ? ($match > 0 ? $match : $gift) : $gift;
             if ($amount <= 0) { $zero++; continue; }
-            if (!$isMatch && $match > 0) { $matchSkipped++; }
 
             $company = ben_cell($row, 'Company Name');
             $first = ben_cell($row, 'Donor First Name');
@@ -58,6 +57,10 @@ function ben_convert(array $workbook) {
             $date = ben_date(ben_cell($row, 'Donation Date'));
             $corporate = $isMatch || stripos($type, 'corporate') !== false;
             $notes = [];
+            if (!$isMatch && $match > 0) {
+                $matchSkipped++;
+                $notes[] = 'Match listed on this row: ' . number_format($match, 2, '.', '');
+            }
             $donorCells = null;   // the donor to create for this gift, if any
             $giftDonor = ['email' => '', 'first' => '', 'last' => '', 'org' => ''];
 
