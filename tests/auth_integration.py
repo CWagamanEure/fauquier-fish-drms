@@ -252,7 +252,9 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertEqual(self.login(3, browser)[0], 303)
             for path in REMOVED_CASA_PAGES:
                 with self.subTest(path=path, signed_in=browser is not self.browser):
-                    self.assertEqual(browser.request(path)[0], 404)
+                    # Apache denies the whole reportGeneration/reports folder, so a removed file there answers 403.
+                    gone = (403, 404) if path.startswith("reportGeneration/reports/") else (404,)
+                    self.assertIn(browser.request(path)[0], gone)
         status, headers, _ = Browser().request("index.php")
         self.assertEqual((status, headers["Location"]), (302, "dashboard.php"))
         status, headers, _ = Browser().request("")
