@@ -93,7 +93,7 @@ Inactive accounts cannot log in, and every protected request re-reads the accoun
 permission rows, so deactivating a user or changing their role or per-area permissions takes
 effect on their next request; no session is terminated and no sign-out is needed.
 
-Login matches the HTML-encoded username representation used by registration, so users
+Login matches the HTML-encoded username representation used when accounts are stored, so users
 enter their original username, including punctuation. The first login step accepts any
 username without checking the database, so the page never confirms which accounts exist.
 
@@ -102,14 +102,12 @@ producing output or touching data; `include/fishnet-layout.php` does this for ev
 page. Handlers enforce the same access level as their forms. Every authenticated POST must
 carry the form token: forms include it with `auth_csrf_field()`, JavaScript callers send it in
 an `X-CSRF-Token` header, and `require_authentication()` rejects anything else with 403.
-Deleting users and uploaded documents is POST-only. Login rotates the session ID;
+Deleting users is POST-only. Login rotates the session ID;
 sign-out requires a form token, destroys the session and expires its cookie, and visiting
 `logout.php` directly shows a confirmation form. Authentication responses are not cached.
-Report, export, import and email handlers release their session locks during long
-operations so sign-out completes immediately, and imports save their result only if the
-original session is still authenticated when processing finishes (the Data & Imports importer,
+The Data & Imports importer,
 `importHandler.php`, keeps its session open while it saves a file's rows, at most 2000, so a sign-out
-waits for it). Stored report files, legacy exports, uploaded documents and outreach photos (download.php?type=outreach&id=, communications view) are served through download.php; the Data & Imports CSV exports are generated
+waits for it. Stored report files, legacy exports, uploaded documents and outreach photos (download.php?type=outreach&id=, communications view) are served through download.php; the Data & Imports CSV exports are generated
 and streamed by `exportData.php` and follow each export's own permission (the cash and non-cash exports follow
 donations view, the volunteer hours, donor emails and donor list exports follow donors view, so a `viewer` can download the email list and the donor list (contact details, giving status and last gift date, no amounts); the donor totals export needs both donations view and donors view (lifetime cash total, gross before fees, non-cash counts, items and estimated value, volunteer shifts and hours per active donor; a legacy gift with no parsed date counts in the totals but not in First / Last gift); the LYBUNT and SYBUNT contact list follows donors view (active donors whose last gift, cash or non-cash, was 12-24 months ago (LYBUNT) or 24-36 months ago (SYBUNT), rolling from today as on the donor list, so a donor who gave in the last 12 months is not in it; Inactive, Do not contact and deactivated donors are left out; a legacy gift with an unparsed date does not count toward status; no amounts); the tax receipts export also needs both (one row per donor with a cash gift dated in, or an item gift received in, the chosen year: address, main contact, Mail receipts, Do not contact and Active flags, cash count and gross total, a "Gifts with no amount" count for legacy gifts with no amount, which are not in the total, and the year's items; deactivated donors are included and gifts to the anonymous donor are not, so its totals need not match the cash export's; a legacy gift with no parsed date is in no year); the emails export leaves out Do not contact and deactivated donors and shows Email updates as a column without filtering on it; the 'Data imports' permission area governs imports only); direct file URLs are denied by Apache
 (`docker/apache.conf` and the `.htaccess` files, which must be preserved on other hosts).
@@ -143,7 +141,7 @@ edit plus `donors` view; updating a post's results or photo needs `communication
 
 With `make dev` running, `make test-auth` runs `tests/auth_integration.py` against the real
 PHP/MariaDB stack. It creates uniquely named temporary accounts and files and removes them
-afterwards, covering anonymous access, credential validation, registration-to-login, legacy
+afterwards, covering anonymous access, credential validation, unusual usernames, removed CASA pages, legacy
 account migration, role-appropriate navigation, private downloads, session rotation, form
 tokens, Unicode boundaries, concurrent sign-out and session reuse after logout, and that every PHP
 entry point is listed as protected or explicitly unguarded. `make test-donors`
