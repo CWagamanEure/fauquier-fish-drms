@@ -25,3 +25,10 @@
 .iv-table form { margin: 0; }
 .iv-cols > * { min-width: 0; }
 .iv-table th, .iv-table td { padding-left: 8px; padding-right: 8px; }
+
+.iv-years { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+.iv-year { padding: 8px 16px; border: 1.5px solid #c9ccc4; border-radius: 999px; background: #fff; color: var(--text); text-decoration: none; font-weight: 500; }
+.iv-year:hover { border-color: var(--navy); }
+.iv-year.is-active { background: var(--navy); border-color: var(--navy); color: #fff; }
+.iv-add-year { margin: 0 0 0 4px; }
+.iv-add-year button[disabled] { opacity: 0.55; cursor: not-allowed; }

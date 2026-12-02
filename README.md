@@ -60,7 +60,7 @@ Every change goes through the four-auditor review swarm twice, on the ticket dra
 before it is pushed. `make dev` installs the pre-push hook that guards against pushing unreviewed code;
 a human review is the real control. Two GitHub Actions checks report on every pull request: `record`
 says whether a review-swarm record is present (advisory since 2026-10-20) and `tests`
-(`.github/workflows/ci.yml`) runs the PHP syntax check, `make test-hours`, `make test-campaigns`, `make test-outreach`, `make test-comms`, `make test-exports`, `make test-treasurer`, `make test-imports`, `make test-users`, `make test-donations`, `make test-gate`, and `make test-deploy`, so a PR needs no tooling on the author's machine. Read
+(`.github/workflows/ci.yml`) runs the PHP syntax check, `make test-hours`, `make test-campaigns`, `make test-outreach`, `make test-comms`, `make test-exports`, `make test-treasurer`, `make test-reports`, `make test-imports`, `make test-users`, `make test-donations`, `make test-gate`, and `make test-deploy`, so a PR needs no tooling on the author's machine. Read
 `docs/process/change-review-process.md` before starting work.
 
 ## Database migrations
@@ -96,7 +96,7 @@ Inactive accounts cannot log in, and every protected request re-reads the accoun
 permission rows, so deactivating a user or changing their role or per-area permissions takes
 effect on their next request; no session is terminated and no sign-out is needed.
 
-Login matches the HTML-encoded username representation used by registration, so users
+Login matches the HTML-encoded username representation used when accounts are stored, so users
 enter their original username, including punctuation. The first login step accepts any
 username without checking the database, so the page never confirms which accounts exist.
 
@@ -105,14 +105,12 @@ producing output or touching data; `include/fishnet-layout.php` does this for ev
 page. Handlers enforce the same access level as their forms. Every authenticated POST must
 carry the form token: forms include it with `auth_csrf_field()`, JavaScript callers send it in
 an `X-CSRF-Token` header, and `require_authentication()` rejects anything else with 403.
-Deleting users and uploaded documents is POST-only. Login rotates the session ID;
+Deleting users is POST-only. Login rotates the session ID;
 sign-out requires a form token, destroys the session and expires its cookie, and visiting
 `logout.php` directly shows a confirmation form. Authentication responses are not cached.
-Report, export, import and email handlers release their session locks during long
-operations so sign-out completes immediately, and imports save their result only if the
-original session is still authenticated when processing finishes (the Data & Imports importer,
+The Data & Imports importer,
 `importHandler.php`, keeps its session open while it saves a file's rows, at most 2000, so a sign-out
-waits for it). Stored report files, legacy exports, uploaded documents and outreach photos (download.php?type=outreach&id=, communications view) are served through download.php; the Data & Imports CSV exports are generated
+waits for it. Stored report files, legacy exports, uploaded documents and outreach photos (download.php?type=outreach&id=, communications view) are served through download.php; the Data & Imports CSV exports are generated
 and streamed by `exportData.php` and follow each export's own permission (the cash and non-cash exports follow
 donations view, the volunteer hours, donor emails and donor list exports follow donors view, so a `viewer` can download the email list and the donor list (contact details, giving status and last gift date, no amounts); the donor totals export needs both donations view and donors view (lifetime cash total, gross before fees, non-cash counts, items and estimated value, volunteer shifts and hours per active donor; a legacy gift with no parsed date counts in the totals but not in First / Last gift); the LYBUNT and SYBUNT contact list follows donors view (active donors whose last gift, cash or non-cash, was 12-24 months ago (LYBUNT) or 24-36 months ago (SYBUNT), rolling from today as on the donor list, so a donor who gave in the last 12 months is not in it; Inactive, Do not contact and deactivated donors are left out; a legacy gift with an unparsed date does not count toward status; no amounts); the tax receipts export also needs both (one row per donor with a cash gift dated in, or an item gift received in, the chosen year: address, main contact, Mail receipts, Do not contact and Active flags, cash count and gross total, a "Gifts with no amount" count for legacy gifts with no amount, which are not in the total, and the year's items; deactivated donors are included and gifts to the anonymous donor are not, so its totals need not match the cash export's; a legacy gift with no parsed date is in no year); the emails export leaves out Do not contact and deactivated donors and shows Email updates as a column without filtering on it; the 'Data imports' permission area governs imports only); direct file URLs are denied by Apache
 (`docker/apache.conf` and the `.htaccess` files, which must be preserved on other hosts).
@@ -146,7 +144,7 @@ edit plus `donors` view; updating a post's results or photo needs `communication
 
 With `make dev` running, `make test-auth` runs `tests/auth_integration.py` against the real
 PHP/MariaDB stack. It creates uniquely named temporary accounts and files and removes them
-afterwards, covering anonymous access, credential validation, registration-to-login, legacy
+afterwards, covering anonymous access, credential validation, unusual usernames, removed CASA pages, legacy
 account migration, role-appropriate navigation, private downloads, session rotation, form
 tokens, Unicode boundaries, concurrent sign-out and session reuse after logout, and that every PHP
 entry point is listed as protected or explicitly unguarded. `make test-donors`
@@ -173,7 +171,7 @@ the permission gates, on donors, campaigns and users it creates and removes itse
 CSVs, the volunteer hours CSV (UF2-138), the donor emails CSV (UF2-132), the donor list CSV (UF2-136), the donor
 totals CSV (UF2-135), the tax receipts CSV (UF2-137) and the LYBUNT and SYBUNT contact list (UF2-139) from Data & Imports: date ranges, columns, formula escaping, error redirects, the emails export's
 opt-out rules and permission gates, on gifts and hours entries dated in 1901 (one on 1900-12-31; setup refuses to run if anything it did not make is dated 1900-12-31..1902-12-31 or 1900-01-01..02), six donors with gifts dated 6, 18 or
-30 months ago (for giving status and the LYBUNT and SYBUNT list, including a Do not contact, a deactivated and an organization donor), and donors that it creates and removes itself. `make test-imports` runs `tests/imports_integration.py`: Skip to Needs review, importing the rest, Fix and Import anyway from Needs review, Discard, Add this donor (prefill, errors, duplicate email, double submit) and the dashboard count, on CSV uploads and donors it creates and removes itself. `make test-treasurer` (after
+30 months ago (for giving status and the LYBUNT and SYBUNT list, including a Do not contact, a deactivated and an organization donor), and donors that it creates and removes itself. `make test-reports` runs `tests/reports_integration.py`: the Reports date ranges, trend lines, donor status groups, the same-campaign-last-year comparison, every tab and range, the permission gates and the dashboard Giving Trends chart, on a donor, campaigns and users it creates and removes itself. `make test-imports` runs `tests/imports_integration.py`: Skip to Needs review, importing the rest, Fix and Import anyway from Needs review, Discard, Add this donor (prefill, errors, duplicate email, double submit) and the dashboard count, on CSV uploads and donors it creates and removes itself. `make test-treasurer` (after
 `make seed-demo`) runs `tests/treasurer_integration.py`: the Treasurer log of cash donations and expenses, the
 Money in / Money out / Net / Entries cards, the fund and show filters, date fallback, the year chart and the
 permission gate, plus the add-expense form (UF2-168: saving, validation, the view+edit gate and the form token), on donors, campaigns, gifts and expenses dated in 1903 (or today, asserted as a change) that it

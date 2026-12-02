@@ -165,6 +165,54 @@
     $('campaignCard').hidden = false;
   }
 
+  // ---- Estimated value from the Item values rate ----
+  const CATEGORY_LABEL = (key) => { const o = $('category').querySelector(`option[value="${key}"]`); return o ? o.textContent : key; };
+  let lastAuto = null;
+
+  function rateFor(dateIso, category) {
+    const years = ITEM_RATES.years;
+    if (!years.length || !category) return null;
+    const y = dateIso ? Number(dateIso.slice(0, 4)) : new Date().getFullYear();
+    const year = years.find((fy) => y <= fy);
+    if (year === undefined) return null;
+    const r = (ITEM_RATES.rates[year] || {})[category];
+    return r ? { ...r, year, label: year === years[0] ? `${year} and earlier` : String(year) } : null;
+  }
+
+  // rate x measure rounded half up in whole cents, the same as Apply's DECIMAL ROUND on itemValues.php.
+  function estimate(r) {
+    const measure = num(r.per === 'lb' ? 'weight_lbs' : 'quantity');
+    if (measure <= 0) return null;
+    const tenThousandths = Math.round(r.value * 100) * Math.round(measure * 100);
+    return (Math.floor((tenThousandths + 50) / 100) / 100).toFixed(2);
+  }
+
+  function fillEstimate() {
+    const field = $('estValue');
+    const note = $('estNote');
+    const userTyped = field.value.trim() !== '' && field.value !== lastAuto;
+    const r = rateFor($('itemDate').value, $('category').value);
+    const value = r ? estimate(r) : null;
+    if (userTyped) { note.hidden = true; return; }
+    if (value === null) {
+      if (field.value === lastAuto) field.value = '';
+      lastAuto = null;
+      note.hidden = true;
+      updateCampaign();
+      return;
+    }
+    lastAuto = value;
+    field.value = lastAuto;
+    note.textContent = `${CATEGORY_LABEL($('category').value)} rate for ${r.label}: ${money(r.value)} per ${r.per}. Type a value to change it.`;
+    note.hidden = false;
+    updateCampaign();
+  }
+  ['category', 'itemDate', 'quantity', 'weight_lbs'].forEach((id) => {
+    $(id).addEventListener('input', fillEstimate);
+    $(id).addEventListener('change', fillEstimate);
+  });
+  $('estValue').addEventListener('input', () => { if ($('estValue').value !== lastAuto) $('estNote').hidden = true; });
+
   // ---- Keep everything in sync ----
   function refresh() {
     const ready = $('donorId').value && kind;
@@ -179,4 +227,8 @@
   showNet();
   if (CHOSEN_DONOR) chooseDonor(CHOSEN_DONOR);
   refresh();
+  // A value echoed back after a failed save or a restored draft counts as auto-filled when it still matches the rate.
+  const loaded = rateFor($('itemDate').value, $('category').value);
+  if (loaded && $('estValue').value === estimate(loaded)) lastAuto = $('estValue').value;
+  if (!$('estValue').value.trim() || lastAuto !== null) fillEstimate();
 })();
