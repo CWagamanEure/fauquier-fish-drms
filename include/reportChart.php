@@ -1,7 +1,8 @@
 <?php
 // Stacked bar chart with trend lines, drawn as SVG on the server.
 //   $labels: one per bar. $stack: [['name', 'color', 'values' => [...]], ...] bottom to top.
-//   $trends: [['name', 'color', 'fn' => callable(index) | null], ...] drawn over the bars and one slot past them.
+//   $trends: [['name', 'color', 'fn' => callable(index) | null, 'label' => bool], ...] drawn over the bars and one slot past them;
+//   'label' marks the projected value at the end of the line.
 //   $opts: 'format' => callable(value) for the axis and tooltips, 'next' => label of the projected slot, 'title'.
 
 function report_nice_max($max) {
@@ -15,15 +16,20 @@ function report_chart(array $labels, array $stack, array $trends, array $opts) {
     $fmt = $opts['format'];
     $n = count($labels);
     $slots = $n + (isset($opts['next']) ? 1 : 0);
-    [$w, $h, $left, $right, $top, $bottom] = [820, 320, 72, 16, 14, 40];
+    [$w, $h, $left, $right, $top, $bottom] = [820, 320, 72, 56, 22, 40];
     $plotW = $w - $left - $right; $plotH = $h - $top - $bottom;
     $slotW = $plotW / max(1, $slots);
-    $barW = min(64, $slotW * 0.62);
+    $barW = min(72, $slotW * 0.5);
 
-    // The axis fits the bars; a trend line that runs higher is clipped at the top of the chart.
+    // The axis fits the bars and the trend lines up to twice the tallest bar; anything higher is clipped.
     $max = 0;
     for ($i = 0; $i < $n; $i++) { $max = max($max, array_sum(array_map(fn($s) => (float) $s['values'][$i], $stack))); }
     if ($max <= 0) { return '<p class="chart-empty">Nothing recorded in this range yet.</p>'; }
+    $bars = $max;
+    foreach ($trends as $t) {
+        if (!$t['fn']) { continue; }
+        for ($i = 0; $i < $slots; $i++) { $max = max($max, min($bars * 2, (float) $t['fn']($i))); }
+    }
     $max = report_nice_max($max * 1.1);
     $y = fn($v) => $top + $plotH - $plotH * $v / $max;
     $cx = fn($i) => $left + $slotW * ($i + 0.5);
@@ -43,16 +49,30 @@ function report_chart(array $labels, array $stack, array $trends, array $opts) {
     }
     for ($i = 0; $i < $n; $i++) {
         $base = 0.0;
-        $tip = [$labels[$i]];
-        foreach ($stack as $s) {
+        $x0 = round($cx($i) - $barW / 2, 1);
+        $bw = round($barW, 1);
+        $topIdx = null;
+        foreach ($stack as $k => $s) { if ((float) $s['values'][$i] > 0) { $topIdx = $k; } }
+        foreach ($stack as $k => $s) {
             $v = (float) $s['values'][$i];
-            $tip[] = $s['name'] . ': ' . $fmt($v);
             if ($v > 0) {
-                $y1 = $y($base + $v); $y0 = $y($base);
-                $svg .= '<rect x="' . round($cx($i) - $barW / 2, 1) . '" y="' . round($y1, 1) . '" width="' . round($barW, 1)
-                      . '" height="' . max(1, round($y0 - $y1, 1)) . '" fill="' . h($s['color']) . '"><title>' . h($labels[$i] . ' · ' . $s['name'] . ': ' . $fmt($v)) . '</title></rect>';
+                $gap = $base > 0 ? 2 : 0;
+                $y1 = $y($base + $v); $y0 = $y($base) - $gap;
+                $bh = max(1, round($y0 - $y1, 1));
+                $tip = '<title>' . h($labels[$i] . ' · ' . $s['name'] . ': ' . $fmt($v)) . '</title>';
+                if ($k === $topIdx) {
+                    $r = min(4, $bh, $bw / 2);
+                    $yt = round($y0 - $bh, 1); $yb = round($y0, 1);
+                    $svg .= '<path d="M' . $x0 . ',' . $yb . ' V' . ($yt + $r) . ' Q' . $x0 . ',' . $yt . ' ' . ($x0 + $r) . ',' . $yt
+                          . ' H' . ($x0 + $bw - $r) . ' Q' . ($x0 + $bw) . ',' . $yt . ' ' . ($x0 + $bw) . ',' . ($yt + $r) . ' V' . $yb . ' Z" fill="' . h($s['color']) . '">' . $tip . '</path>';
+                } else {
+                    $svg .= '<rect x="' . $x0 . '" y="' . round($y0 - $bh, 1) . '" width="' . $bw . '" height="' . $bh . '" fill="' . h($s['color']) . '">' . $tip . '</rect>';
+                }
             }
             $base += $v;
+        }
+        if ($base > 0) {
+            $svg .= '<text class="total" x="' . round($cx($i), 1) . '" y="' . round($y($base) - 7, 1) . '" text-anchor="middle">' . h($fmt($base)) . '</text>';
         }
         $svg .= '<text class="axis" x="' . round($cx($i), 1) . '" y="' . ($h - 16) . '" text-anchor="middle">' . h($labels[$i]) . '</text>';
     }
@@ -67,6 +87,15 @@ function report_chart(array $labels, array $stack, array $trends, array $opts) {
         $svg .= '<polyline class="trend" clip-path="url(#rp-plot)" points="' . implode(' ', $pts) . '" stroke="' . h($t['color']) . '"'
               . ($t['dash'] ?? '' ? ' stroke-dasharray="' . h($t['dash']) . '"' : '') . '><title>' . h($t['name'] . (isset($opts['next']) ? ', projected ' . $opts['next'] . ': ' . $fmt($t['fn']($slots - 1)) : ''))
               . '</title></polyline>';
+        if (isset($opts['next']) && !empty($t['label'])) {
+            $pv = $t['fn']($slots - 1);
+            $py = $y($pv);
+            if ($py >= $top) {
+                $px = round($cx($slots - 1), 1);
+                $svg .= '<circle class="proj-dot" cx="' . $px . '" cy="' . round($py, 1) . '" r="4.5" stroke="' . h($t['color']) . '"/>'
+                      . '<text class="total" x="' . ($px + 9) . '" y="' . round($py + 4, 1) . '">' . h($fmt($pv)) . '</text>';
+            }
+        }
     }
     $svg .= '<line class="axis-line" x1="' . $left . '" x2="' . ($w - $right) . '" y1="' . ($top + $plotH) . '" y2="' . ($top + $plotH) . '"/>';
     return $svg . '</svg>';
