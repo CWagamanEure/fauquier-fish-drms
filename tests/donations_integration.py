@@ -142,24 +142,30 @@ switch ($req['action']) {
                      'iii', $req['id'], $req['id'], $req['id'])[0];
         break;
     case 'iv_snapshot':
-        // Item values (UF2-170) rewrite every gift in a category; keep the category's rows and saved value to restore.
         $out = ['rows' => $run('SELECT id, estimated_value FROM non_cash_donations WHERE category = ?', 's', $req['category']),
-                'saved' => $run('SELECT value, per, updated_by FROM non_cash_category_values WHERE category = ?', 's', $req['category'])[0] ?? null];
+                'saved' => $run('SELECT fiscal_year, value, per, updated_by FROM item_value_year_rates WHERE category = ?', 's', $req['category']),
+                'years' => array_map('intval', array_column($run('SELECT fiscal_year FROM item_value_years'), 'fiscal_year'))];
         break;
     case 'iv_restore':
         foreach ($req['rows'] as $r) {
             $run('UPDATE non_cash_donations SET estimated_value = ? WHERE id = ?', 'si', $r['estimated_value'], $r['id']);
         }
-        $run('DELETE FROM non_cash_category_values WHERE category = ?', 's', $req['category']);
-        if ($req['saved']) {
-            $run('INSERT INTO non_cash_category_values (category, value, per, updated_by) VALUES (?, ?, ?, ?)', 'ssss',
-                 $req['category'], $req['saved']['value'], $req['saved']['per'], $req['saved']['updated_by']);
+        $run('DELETE FROM item_value_year_rates WHERE category = ?', 's', $req['category']);
+        foreach ($req['saved'] as $r) {
+            $run('INSERT INTO item_value_year_rates (fiscal_year, category, value, per, updated_by) VALUES (?, ?, ?, ?, ?)', 'issss',
+                 $r['fiscal_year'], $req['category'], $r['value'], $r['per'], $r['updated_by']);
         }
+        foreach (array_column($run('SELECT fiscal_year FROM item_value_years'), 'fiscal_year') as $y) {
+            if (!in_array((int) $y, $req['years'], true)) { $run('DELETE FROM item_value_years WHERE fiscal_year = ?', 'i', $y); }
+        }
+        break;
+    case 'iv_years':
+        $out = array_map('intval', array_column($run('SELECT fiscal_year FROM item_value_years ORDER BY fiscal_year'), 'fiscal_year'));
         break;
     case 'iv_gift':
         $run("INSERT INTO non_cash_donations (donor_id, date_received, item_description, category, quantity, weight_lbs, estimated_value, intended_use)
-              VALUES (?, CURDATE(), ?, ?, ?, ?, ?, 'Food pantry')", 'issdds',
-             $req['donor'], 'IV ' . $req['marker'], $req['category'], $req['quantity'], $req['weight'], $req['value']);
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'Food pantry')", 'isssdds',
+             $req['donor'], $req['date'], 'IV ' . $req['marker'], $req['category'], $req['quantity'], $req['weight'], $req['value']);
         $out = ['id' => (int) $con->insert_id];
         break;
     case 'iv_values':
@@ -167,7 +173,7 @@ switch ($req['action']) {
         foreach ($req['ids'] as $id) {
             $out[] = $run('SELECT estimated_value FROM non_cash_donations WHERE id = ?', 'i', $id)[0]['estimated_value'];
         }
-        $out = ['values' => $out, 'saved' => $run('SELECT value, per FROM non_cash_category_values WHERE category = ?', 's', $req['category'])[0] ?? null,
+        $out = ['values' => $out, 'saved' => $run('SELECT value, per FROM item_value_year_rates WHERE category = ? AND fiscal_year = ?', 'si', $req['category'], $req['year'] ?? 2025)[0] ?? null,
                 'max_weight' => $run('SELECT MAX(weight_lbs) AS m FROM non_cash_donations WHERE category = ?', 's', $req['category'])[0]['m']];
         break;
     case 'seed_check':
@@ -774,30 +780,34 @@ class DonationPagesTests(unittest.TestCase):
 
     # ---------- Item values (UF2-170) ----------
 
-    def item_values_setup(self, category="hygiene_products"):
-        """Snapshot the category (restored afterwards) and add this suite's gifts: 12.5 lb / 2.5 lb blank, one with
-        no weight, one already valued at 99.99."""
+    def item_values_setup(self, category="hygiene_products", date="2025-06-15"):
+        """Snapshot the category and add test gifts: 12.5 lb / 2.5 lb blank, one with no weight, one valued at 99.99."""
         snap = fixture("iv_snapshot", category=category)
-        self.addCleanup(fixture, "iv_restore", category=category, rows=snap["rows"], saved=snap["saved"])
-        gift = lambda q, w, v: fixture("iv_gift", donor=self.ids["donor"], marker=self.marker, category=category,
-                                       quantity=q, weight=w, value=v)["id"]
-        return [gift(3, 12.5, None), gift(1, 2.5, None), gift(2, None, None), gift(4, 1.5, "99.99")]
+        self.addCleanup(fixture, "iv_restore", category=category, rows=snap["rows"], saved=snap["saved"], years=snap["years"])
+        return [self.iv_gift(3, 12.5, None, date, category), self.iv_gift(1, 2.5, None, date, category),
+                self.iv_gift(2, None, None, date, category), self.iv_gift(4, 1.5, "99.99", date, category)]
+
+    def iv_gift(self, quantity, weight, value, date, category="hygiene_products"):
+        return fixture("iv_gift", donor=self.ids["donor"], marker=self.marker, category=category,
+                       quantity=quantity, weight=weight, value=value, date=date)["id"]
 
     def iv_post(self, browser, **data):
-        form = {"category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"}
+        form = {"year": "2025", "category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"}
         form.update(data)
         return self.post(browser, "itemValues.php", form, token_from="itemValues.php")
 
     def test_item_values_apply_per_lb_and_per_item(self):
         ids = self.item_values_setup()
         staff = self.login("staff")
-        _, body = self.get(staff, "itemValues.php")
+        _, body = self.get(staff, "itemValues.php?year=2025")
         self.assertEqual(body.count(">Apply<"), 7)
+        self.assertIn('name="year" value="2025"', body)
         # Per lb, only blank ones: exact DECIMAL half-cent rounding (12.5 x 1.25 = 15.625 -> 15.63; 2.5 x 1.25 = 3.13),
         # the gift with no weight is skipped and the one already valued is left alone.
         status, headers, _ = self.iv_post(staff, scope="blank")
         self.assertEqual(status, 303)
         self.assertIn("applied=hygiene_products", headers.get("Location", ""))
+        self.assertIn("year=2025", headers.get("Location", ""))
         got = fixture("iv_values", category="hygiene_products", ids=ids)
         self.assertEqual(got["values"], ["15.63", "3.13", None, "99.99"])
         self.assertEqual(got["saved"], {"value": "1.25", "per": "lb"})
@@ -816,7 +826,7 @@ class DonationPagesTests(unittest.TestCase):
         ids = self.item_values_setup()
         staff = self.login("staff")
         before = fixture("iv_values", category="hygiene_products", ids=ids)
-        for bad in ({"category": "weapons"}, {"value": "-1"}, {"value": "1.234"}, {"value": "1e3"}, {"per": "kg"}, {"scope": "x"},
+        for bad in ({"year": "1999"}, {"year": "20x5"}, {"year": ""}, {"category": "weapons"}, {"value": "-1"}, {"value": "1.234"}, {"value": "1e3"}, {"per": "kg"}, {"scope": "x"},
                     {"value": "9999999999.99"}):   # the last one is valid alone but too large times a 12.5 lb gift
             with self.subTest(bad=bad):
                 status, _, body = self.iv_post(staff, **bad)
@@ -835,9 +845,63 @@ class DonationPagesTests(unittest.TestCase):
             with self.subTest(role=role):
                 status, _, _ = self.iv_post(self.login(role))
                 self.assertEqual(status, 403)
-        status, _, _ = self.login("staff").request("itemValues.php", {"category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"})
+        status, _, _ = self.login("staff").request("itemValues.php", {"year": "2025", "category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"})
         self.assertEqual(status, 403)   # no form token
         self.assertEqual(fixture("iv_values", category="hygiene_products", ids=ids), before)
+        years = fixture("iv_years")
+        self.assertNotIn("add_year", body)
+        self.assertEqual(self.post(viewer, "itemValues.php", {"action": "add_year"})[0], 403)
+        self.assertEqual(fixture("iv_years"), years)
+
+    def test_item_values_only_change_gifts_in_the_chosen_year(self):
+        self.item_values_setup(date="2025-06-15")
+        old = self.iv_gift(2, 1, None, "2019-03-01")
+        edge_2024 = self.iv_gift(2, 1, None, "2024-12-31")
+        start_2025 = self.iv_gift(2, 1, None, "2025-01-01")
+        end_2025 = self.iv_gift(2, 1, None, "2025-12-31")
+        in_2026 = self.iv_gift(2, 1, None, "2026-01-01")
+        ids = [old, edge_2024, start_2025, end_2025, in_2026]
+        staff = self.login("staff")
+        _, body = self.get(staff, "itemValues.php")
+        self.assertIn("2024 and earlier", body)
+        self.assertIn('href="itemValues.php?year=2025"', body)
+        self.assertIn('href="itemValues.php?year=2026"', body)
+        self.assertEqual(self.iv_post(staff, year="2025", value="3.00", per="item", scope="blank")[0], 303)
+        self.assertEqual(fixture("iv_values", category="hygiene_products", ids=ids)["values"], [None, None, "6.00", "6.00", None])
+        self.assertEqual(self.iv_post(staff, year="2024", value="1.00", per="item", scope="blank")[0], 303)
+        got = fixture("iv_values", category="hygiene_products", ids=ids, year=2024)
+        self.assertEqual(got["values"], ["2.00", "2.00", "6.00", "6.00", None])
+        self.assertEqual(got["saved"], {"value": "1.00", "per": "item"})
+        _, body = self.get(staff, "itemValues.php?year=2025")
+        self.assertIn("Current: $3.00 per item", body)
+        self.assertIn("Jan 1 &ndash; Dec 31, 2025", body)
+        _, body = self.get(staff, "itemValues.php?year=2024")
+        self.assertIn("Current: $1.00 per item", body)
+        self.assertIn("on or before Dec 31, 2024", body)
+
+    def test_item_values_add_next_year(self):
+        self.item_values_setup()
+        staff = self.login("staff")
+        before = fixture("iv_years")
+        nxt = before[-1] + 1
+        _, body = self.get(staff, "itemValues.php")
+        self.assertIn(f"+ Add {nxt}", body)
+        status, headers, _ = self.post(staff, "itemValues.php", {"action": "add_year"}, token_from="itemValues.php")
+        if nxt <= time.localtime().tm_year + 1:
+            self.assertEqual(status, 303)
+            self.assertIn(f"year={nxt}", headers["Location"])
+            self.assertEqual(fixture("iv_years"), before + [nxt])
+            _, body = self.get(staff, headers["Location"])
+            self.assertIn(f"{nxt} added", body)
+            self.assertIn(f'href="itemValues.php?year={nxt}"', body)
+            self.assertEqual(body.count("Current: &mdash;"), 7)
+            while fixture("iv_years")[-1] < time.localtime().tm_year + 1:
+                self.post(staff, "itemValues.php", {"action": "add_year"}, token_from="itemValues.php")
+        capped = fixture("iv_years")
+        status, _, body = self.post(staff, "itemValues.php", {"action": "add_year"}, token_from="itemValues.php")
+        self.assertEqual(status, 422)
+        self.assertIn('role="alert"', body)
+        self.assertEqual(fixture("iv_years"), capped)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
