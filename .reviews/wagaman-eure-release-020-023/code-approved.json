@@ -1,0 +1,36 @@
+{
+ "mode": "code",
+ "subject": "wagaman-eure-release-020-023",
+ "round": 1,
+ "approved": true,
+ "reviewed_commit": "b3c742f078d5d97e5211d74d56b9f30bbca6d24c",
+ "tree": "f1a17a6b07c0fc47899ecaa4c13c6def180001eb9460893d51475dc5420785f2",
+ "auditors": [
+  {
+   "auditor": "security",
+   "approve": true,
+   "finding_count": 0
+  },
+  {
+   "auditor": "data",
+   "approve": true,
+   "finding_count": 0
+  },
+  {
+   "auditor": "correctness",
+   "approve": true,
+   "finding_count": 0
+  },
+  {
+   "auditor": "verification",
+   "approve": true,
+   "finding_count": 1
+  }
+ ],
+ "findings_by_severity": {
+  "low": 1
+ },
+ "findings_by_status": {
+  "reported": 1
+ }
+}
