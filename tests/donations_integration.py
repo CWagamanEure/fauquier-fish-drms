@@ -156,6 +156,9 @@ switch ($req['action']) {
                  $req['category'], $req['saved']['value'], $req['saved']['per'], $req['saved']['updated_by']);
         }
         break;
+    case 'iv_delete':
+        foreach ($req['ids'] as $id) { $run('DELETE FROM non_cash_donations WHERE id = ?', 'i', $id); }
+        break;
     case 'iv_gift':
         $run("INSERT INTO non_cash_donations (donor_id, date_received, item_description, category, quantity, weight_lbs, estimated_value, intended_use)
               VALUES (?, CURDATE(), ?, ?, ?, ?, ?, 'Food pantry')", 'issdds',
@@ -781,7 +784,10 @@ class DonationPagesTests(unittest.TestCase):
         self.addCleanup(fixture, "iv_restore", category=category, rows=snap["rows"], saved=snap["saved"])
         gift = lambda q, w, v: fixture("iv_gift", donor=self.ids["donor"], marker=self.marker, category=category,
                                        quantity=q, weight=w, value=v)["id"]
-        return [gift(3, 12.5, None), gift(1, 2.5, None), gift(2, None, None), gift(4, 1.5, "99.99")]
+        ids = [gift(3, 12.5, None), gift(1, 2.5, None), gift(2, None, None), gift(4, 1.5, "99.99")]
+        # The gifts are dated today: left behind, they push other tests' gifts off the first page of donations.php.
+        self.addCleanup(fixture, "iv_delete", ids=ids)
+        return ids
 
     def iv_post(self, browser, **data):
         form = {"category": "hygiene_products", "value": "1.25", "per": "lb", "scope": "all"}
