@@ -208,10 +208,9 @@ class AuthenticationTests(unittest.TestCase):
                     self.assertIn("no-store", headers["Cache-Control"])
 
     def test_every_entry_point_is_listed(self):
-        # Runs inside the web container over the bind-mounted tree (ROOT), so untracked
-        # local .php files are scanned too; CI checks out tracked files only.
+        # Scan the local tree, including untracked PHP files; CI checks out tracked files only.
         found = sorted(
-            str(path.relative_to(ROOT))
+            path.relative_to(ROOT).as_posix()
             for pattern in ENTRY_POINT_GLOBS
             for path in ROOT.glob(pattern)
         )
