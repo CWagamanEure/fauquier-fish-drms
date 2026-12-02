@@ -41,6 +41,17 @@ function item_values_pick_year(array $years, $requested) {
     return $years ? end($years) : null;
 }
 
+function item_values_all_rates() {
+    $con = connect();
+    $rows = $con->query('SELECT fiscal_year, category, value, per FROM item_value_year_rates')->fetch_all(MYSQLI_ASSOC);
+    mysqli_close($con);
+    $rates = [];
+    foreach ($rows as $r) {
+        $rates[(int) $r['fiscal_year']][$r['category']] = ['value' => (float) $r['value'], 'per' => $r['per']];
+    }
+    return $rates;
+}
+
 function item_values_list(array $years, $year) {
     $rows = [];
     foreach (DONATION_CATEGORY_LABELS as $key => $label) {
