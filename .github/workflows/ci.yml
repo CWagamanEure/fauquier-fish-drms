@@ -86,6 +86,12 @@ jobs:
         run: make test-comms
       - name: Export tests
         run: make test-exports
+      - name: Treasurer page tests
+        run: make test-treasurer
+      - name: Reports page tests
+        run: make test-reports
+      - name: Import review tests
+        run: make test-imports
       - name: Review gate tests
         run: make test-gate
       - name: Deploy script tests (no network, no secrets)

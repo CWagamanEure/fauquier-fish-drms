@@ -46,6 +46,12 @@ function fish_can_record_donations() {
     return fish_can('donations', 'view') && fish_can('donations', 'edit') && fish_can('donors', 'view');
 }
 
+// Recording an expense (addExpense.php and the Treasurer page's "+ Add expense", UF2-168): donations view and edit.
+// Expenses have no permission area of their own; edit without view must not write money-out rows it cannot see.
+function fish_can_record_expenses() {
+    return fish_can('donations', 'view') && fish_can('donations', 'edit');
+}
+
 /**
  * Downloading the cash and non-cash donations CSVs (exportData.php, those two rows on dataImports.php):
  * donations view, so a file never holds more than the donations list and gift pages already show. The
@@ -61,6 +67,49 @@ function fish_can_export_donations() {
  * view, the rule hours.php, addHours.php and the profile's Volunteer tab use to show hours (UF2-138).
  */
 function fish_can_export_hours() {
+    return fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor emails CSV (exportData.php, the "All emails" row on dataImports.php): donors view, the rule
+ * the donor profile uses to show a donor's email and their organization's contact people (UF2-132).
+ */
+function fish_can_export_emails() {
+    return fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor list CSV (exportData.php, the "Donor list with contact and status" row on dataImports.php):
+ * donors view, as the hours and emails exports and the profile's contact-people section (UF2-136). Status and
+ * last gift date are gift dates only, which donor.php already shows; no amounts.
+ */
+function fish_can_export_donor_list() {
+    return fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor totals CSV (exportData.php, the "Donors with hours and donations" row on dataImports.php):
+ * donations view, as the cash and non-cash exports (the amounts), and donors view, as the hours and donor list
+ * exports (the hours and the donor list) (UF2-135).
+ */
+function fish_can_export_donor_totals() {
+    return fish_can('donations', 'view') && fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the donor tax receipts CSV (exportData.php, the "Donor tax receipts" row on dataImports.php): donations
+ * view for the year's amounts and items, and donors view for the addresses and contacts, as the donor totals export
+ * (UF2-137).
+ */
+function fish_can_export_tax_receipts() {
+    return fish_can('donations', 'view') && fish_can('donors', 'view');
+}
+
+/**
+ * Downloading the LYBUNT and SYBUNT contact list CSV (exportData.php, the "LYBUNT and SYBUNT contact list" row on
+ * dataImports.php): donors view, as the donor list export; status and last gift date only, no amounts (UF2-139).
+ */
+function fish_can_export_lapsed() {
     return fish_can('donors', 'view');
 }
 

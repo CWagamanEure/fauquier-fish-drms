@@ -3,6 +3,10 @@
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbinfo.php';
+require_once 'database/dbReports.php';
+require_once 'include/reportChart.php';
+require_once 'database/dbImports.php';
+require_once 'database/dbUsers.php';   // user_role_label() for the welcome row (UF2-169)
 
 // ---------- This month's numbers for the three stat cards ----------
 // The month is the server's current month (America/New_York, set by the layout). Ranges are
@@ -61,6 +65,28 @@ try {
   error_log('dashboard.php: ' . $e->getMessage());
   $statsError = true;
 }
+$canDonations = fish_can('donations', 'view');
+$chart = null;
+if ($canDonations) {
+  try {
+    $chart = report_dashboard_months();
+    $chartTop = max(array_map(fn($m) => $m['cash'] + $m['noncash'], $chart));
+    $chartEmpty = $chartTop <= 0;
+    $chartMax = report_nice_max(max($chartTop, 1000));
+  } catch (mysqli_sql_exception $e) {
+    error_log('dashboard.php chart: ' . $e->getMessage());
+  }
+}
+$reviewCount = null;
+$reviewError = false;
+if (array_filter(array_keys(IMPORT_TYPES), 'import_can')) {
+  try {
+    $reviewCount = import_review_count();
+  } catch (mysqli_sql_exception $e) {
+    error_log('dashboard.php review count: ' . $e->getMessage());
+    $reviewError = true;
+  }
+}
 function dash_num($n) { return rtrim(rtrim(number_format((float) $n, 1), '0'), '.'); }
 
 // Percent change against a comparison total; null when there is nothing to compare with.
@@ -72,15 +98,22 @@ function dash_compare_line($change, $what) {
        . abs($change) . '% from ' . h($what) . '</p>';
 }
 $lastMonthShort = $lmStart->format('M');
+
+// Welcome row (UF2-169): the signed-in user's first name and role, not a hard-coded "Charity".
+// Falls back to the full name, then to no name at all, so an account with blank names still reads well.
+// $fishnetUser can be null when the account could not be re-read (a database fault in auth_refresh_account()),
+// so the row then reads "Welcome back!" with no role instead of a fatal error.
+$welcomeName = $fishnetUser ? trim((string) $fishnetUser->get_first_name()) : '';
+if ($welcomeName === '' && $fishnetUser) { $welcomeName = trim((string) $fishnetUser->get_name()); }
+$welcomeRole = $fishnetUser ? user_role_label($fishnetUser->get_role()) : '';
 fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
 ?>
 <!-- Html Section -->
       <section class="welcome-row">
         <div>
-          <!-- needs connection to what the role of user is -->
-          <p class="role">Administrator</p>
-          <!-- need connection to what the users name is -->
-          <h1>Welcome back, Charity!</h1>
+          <!-- the signed-in user's role and first name (UF2-169) -->
+          <?php if ($welcomeRole !== ''): ?><p class="role"><?= h($welcomeRole) ?></p><?php endif; ?>
+          <h1>Welcome back<?= $welcomeName !== '' ? ', ' . h($welcomeName) : '' ?>!</h1>
         </div>
         <div class="actions">
           <!-- link to add a new donation (same gate as addDonation.php) -->
@@ -124,77 +157,49 @@ fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
           <p class="big"><?= $statsError || !$canHours ? '&mdash;' : dash_num($stats['hours']) ?></p>
           <p class="sub"><?= !$canHours ? 'No access to volunteer records' : ($statsError ? 'Could not load' : $stats['volunteers'] . ' volunteer' . ($stats['volunteers'] === 1 ? '' : 's') . ' this month') ?></p>
         </div>
+        <?php if ($reviewCount === null): ?>
         <div class="card stat alert">
-          <!-- not in this sprint (FAKE) -->
-          <p class="label">The last Import had</p>
-          <p class="big">9</p>
-          <p class="sub">Entry conflicts that still need to be resolved</p>
+          <p class="label">Imports</p>
+          <p class="big">&mdash;</p>
+          <p class="sub"><?= $reviewError ? 'Could not load' : 'No access to imports' ?></p>
         </div>
+        <?php else: ?>
+        <a class="card stat alert stat-link" href="dataImports.php#needs-review">
+          <p class="label">Imports need review</p>
+          <p class="big"><?= number_format($reviewCount) ?></p>
+          <p class="sub"><?= $reviewCount === 1 ? 'Row' : 'Rows' ?> waiting to be fixed &rarr;</p>
+        </a>
+        <?php endif; ?>
       </section>
 
       <section class="lower">
-        <!-- not in this sprint (FAKE) -->
         <div class="card chart-card">
           <h2>Giving Trends</h2>
           <div class="legend">
             <span><i class="sw noncash"></i>Non Cash</span>
             <span><i class="sw cash"></i>Cash</span>
           </div>
+          <?php if ($chart === null): ?>
+          <p class="sub"><?= $canDonations ? 'Could not load' : 'No access to donations' ?></p>
+          <?php else: ?>
           <div class="chart">
             <div class="y-axis">
-                              <span>$12,500</span>
-                              <span>$10,000</span>
-                              <span>$7,500</span>
-                              <span>$5,000</span>
-                              <span>$2,500</span>
-                              <span>$0</span>
-                          </div>
+              <?php for ($g = 5; $g >= 0; $g--): ?><span><?= h('$' . number_format($chartMax * $g / 5)) ?></span><?php endfor; ?>
+            </div>
             <div class="bars">
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $5,000 / Non cash $2,000">
-                    <div class="seg noncash" style="height: 16%"></div>
-                    <div class="seg cash" style="height: 40%"></div>
-                  </div>
-                  <span class="x-label">Sept 2025</span>
+              <?php foreach ($chart as $m): ?>
+              <div class="bar-col">
+                <div class="bar" title="<?= h($m['label'] . ': cash $' . number_format($m['cash']) . ' / non cash $' . number_format($m['noncash'])) ?>">
+                  <div class="seg noncash" style="height: <?= round($m['noncash'] / $chartMax * 100, 2) ?>%"></div>
+                  <div class="seg cash" style="height: <?= round($m['cash'] / $chartMax * 100, 2) ?>%"></div>
                 </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $300 / Non cash $700">
-                    <div class="seg noncash" style="height: 5.6%"></div>
-                    <div class="seg cash" style="height: 2.4%"></div>
-                  </div>
-                  <span class="x-label">Sept 2026</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $10,000 / Non cash $1,000">
-                    <div class="seg noncash" style="height: 8%"></div>
-                    <div class="seg cash" style="height: 80%"></div>
-                  </div>
-                  <span class="x-label">Oct 2025</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $1,000 / Non cash $1,000">
-                    <div class="seg noncash" style="height: 8%"></div>
-                    <div class="seg cash" style="height: 8%"></div>
-                  </div>
-                  <span class="x-label">Oct 2026</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $500 / Non cash $7,500">
-                    <div class="seg noncash" style="height: 60%"></div>
-                    <div class="seg cash" style="height: 4%"></div>
-                  </div>
-                  <span class="x-label">Nov 2025</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $7,500 / Non cash $2,500">
-                    <div class="seg noncash" style="height: 20%"></div>
-                    <div class="seg cash" style="height: 60%"></div>
-                  </div>
-                  <span class="x-label">Nov 2026</span>
-                </div>
-                          </div>
+                <span class="x-label"><?= h($m['label']) ?></span>
+              </div>
+              <?php endforeach; ?>
+            </div>
           </div>
-          <p class="x-title">Category</p>
+          <p class="x-title">Each month next to the same month last year<?= $chartEmpty ? '' : ' &middot; * so far this month' ?> &middot; <a href="reports.php">More in Reports</a></p>
+          <?php endif; ?>
         </div>
 
         <div class="card activity">

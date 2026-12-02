@@ -5,7 +5,7 @@
 // importPreview.php; Recent imports and Needs review read import_batches / import_rows (migration 018).
 // templates/fishnet-import-<type>.xlsx are the templates (their headings must match IMPORT_TYPES).
 //   - each export form posts `export` (+ from/to or year) to exportData.php, which streams a CSV. `cash` (UF2-133),
-//     `noncash` (UF2-134) and `hours` (UF2-138) are built; the other rows' buttons say "Coming soon" until their case exists in exportData.php
+//     `noncash` (UF2-134), `hours` (UF2-138), `emails` (UF2-132), `donor-list` (UF2-136), `donor-totals` (UF2-135), `tax-receipt` (UF2-137) and `lapsed` (UF2-139) are built; the other rows' buttons say "Coming soon" until their case exists in exportData.php
 require_once 'include/fishnet-layout.php';
 require_once 'database/dbImports.php';
 require_once 'include/importSources.php';   // IMPORT_BULK_* limits
@@ -21,23 +21,28 @@ $imports = [
 
 // key => [title, description, filter: false | 'range' | 'year']
 $exports = [
-  'emails'       => ['All emails',                         'Every donor email address, one per row.',                            false],
+  'emails'       => ['All emails',                         'Donor and contact-person emails, one per row. Leaves out Do not contact and deactivated donors.', false],
   'cash'         => ['Cash donations',                     'Every cash gift between two dates.',                                 'range'],
   'noncash'      => ['Non-cash donations',                 'Item gifts between two dates, with quantity and weight.',            'range'],
   'donor-totals' => ['Donors with hours and donations',    'Each donor with their total giving and volunteer hours.',            false],
   'donor-list'   => ['Donor list with contact and status', 'Contact info and giving status (Active, LYBUNT, SYBUNT, Inactive).', false],
-  'tax-receipt'  => ['Donor tax receipts',                 'One row per donor: their total giving for the chosen year.',        'year'],
+  'tax-receipt'  => ['Donor tax receipts',                 'One row per donor who gave that year: cash total and items given, with mailing address. Includes deactivated and Do not contact donors, flagged.', 'year'],
   'hours'        => ['All volunteer hours',                'Every volunteer hours entry.',                                       false],
-  'lapsed'       => ['LYBUNT and SYBUNT contact list',     'Contact info for donors who gave before but not this year.',        false],
+  'lapsed'       => ['LYBUNT and SYBUNT contact list',     'Donors whose last gift was 12-36 months ago (LYBUNT, SYBUNT), with contact info. Leaves out donors who gave in the last 12 months, Inactive (36+ months or never), Do not contact and deactivated donors.', false],
 ];
 
 // Exports that exportData.php can answer, with the permission each needs.
 $exportReady = ['cash' => fish_can_export_donations(), 'noncash' => fish_can_export_donations(),
-                'hours' => fish_can_export_hours()];
+                'hours' => fish_can_export_hours(), 'emails' => fish_can_export_emails(),
+                'donor-list' => fish_can_export_donor_list(),
+                'donor-totals' => fish_can_export_donor_totals(),
+                'tax-receipt' => fish_can_export_tax_receipts(),
+                'lapsed' => fish_can_export_lapsed()];
 $exportErrors = [
   'dates'       => 'Pick a From date on or before the To date.',
   'unavailable' => 'That export is not available yet.',
   'failed'      => 'The export could not be made. Try again.',
+  'year'        => 'Pick a tax year.',
 ];
 $exportError = $exportErrors[fish_str($_GET, 'export_error')] ?? null;
 
@@ -52,17 +57,23 @@ $importError = fish_str($_GET, 'import_error');
 $bulkMode = $importError === 'bulk_count';   // reopen in Bulk import after a bulk upload error
 $importMessage = $importError === 'file' ? (string) ($_SESSION['import_message'] ?? 'The file could not be read.') : ($importErrors[$importError] ?? null);
 unset($_SESSION['import_message']);
-$reviewNotes = ['imported' => 'Row imported.', 'skipped' => 'Row skipped.', 'failed' => 'That row still has a problem; use Fix.'];
-$reviewNote = $reviewNotes[fish_str($_GET, 'review')] ?? (fish_str($_GET, 'import_done') === 'cancelled' ? 'Import cancelled. Nothing was saved.' : null);
+$reviewNotes = ['imported' => 'Row imported.', 'skipped' => 'Row discarded.', 'later' => 'Row moved to Needs review.', 'failed' => 'That row still has a problem; use Fix.'];
+$kept = (int) fish_str($_GET, 'kept');
+$waiting = (int) fish_str($_GET, 'waiting');
+$cancelNote = 'Import cancelled. ' . ($kept ? $kept . ($kept === 1 ? ' row was' : ' rows were') . ' already imported from Needs review and kept.' : 'Nothing was saved.')
+            . ($waiting ? ' ' . $waiting . ($waiting === 1 ? ' skipped row is' : ' skipped rows are') . ' still in Needs review.' : '');
+$reviewNote = $reviewNotes[fish_str($_GET, 'review')] ?? (fish_str($_GET, 'import_done') === 'cancelled' ? $cancelNote : null);
 $canImportAny = false;
 foreach (array_keys($imports) as $k) { $canImportAny = $canImportAny || import_can($k); }
 try {
   if ($canImportAny) { import_recover_stale(); }   // an Import that was interrupted puts its leftover rows in review
   $recent = $canImportAny ? array_values(array_filter(import_recent(), fn($b) => import_can($b['import_type']))) : [];
-  $review = $canImportAny ? array_values(array_filter(import_review_rows(), fn($r) => import_can($r['import_type']))) : [];
+  $review = $canImportAny ? import_review_rows() : [];
+  $reviewTotal = $canImportAny ? import_review_count() : 0;
 } catch (mysqli_sql_exception $e) {   // before migration 018 is run, the tables do not exist yet
   error_log('dataImports: ' . $e->getMessage());
   $recent = $review = [];
+  $reviewTotal = 0;
 }
 $typeLabel = fn($t) => IMPORT_TYPES[$t]['label'] ?? $t;
 $thisYear = (int) date('Y');
@@ -198,13 +209,14 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
         </section>
 
         <!-- ===== Needs review ===== -->
-        <section class="card table-card">
-          <h2 class="section-title">Needs review <span class="count"><?= count($review) ?></span></h2>
+        <section class="card table-card" id="needs-review">
+          <h2 class="section-title">Needs review <span class="count"><?= $reviewTotal ?></span></h2>
+          <?php if ($reviewTotal > count($review)): ?><p class="section-note">Showing the newest <?= count($review) ?>. Fix or discard these to see the rest.</p><?php endif; ?>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Import</th><th>Row</th><th>Problem</th><th></th></tr></thead>
               <tbody>
-                <?php foreach ($review as $r): $dup = $r['status'] === 'duplicate'; ?>
+                <?php foreach ($review as $r): $dup = import_row_is_duplicate($r); ?>
                 <tr>
                   <td><?= h($typeLabel($r['import_type'])) ?><span class="sub"><?= h(date('M j', strtotime($r['batch_at']))) ?> · <?= h($r['file_name']) ?></span></td>
                   <td><?= (int) $r['sheet_row'] ?></td>
@@ -215,7 +227,7 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
                     <?php if ($dup): ?>
                     <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="force"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><button type="submit" class="edit">Import anyway</button></form>
                     <?php endif; ?>
-                    <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><button type="submit" class="edit">Skip</button></form>
+                    <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="discard"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><button type="submit" class="edit">Discard</button></form>
                   </td>
                 </tr>
                 <?php endforeach; ?>

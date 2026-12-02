@@ -38,6 +38,7 @@ thead th {
 }
 tbody td { padding: 12px; border-bottom: 1px solid #e5e7e2; white-space: nowrap; }
 tbody tr:hover { background: #f7f8f5; }
+tbody tr.row-link { cursor: pointer; }   /* donor rows open the profile (UF2-101) */
 td.empty { text-align: center; color: var(--muted); padding: 30px; }
 
 .initials {

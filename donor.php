@@ -38,7 +38,7 @@ function pageUrl($p) {
 }
 $colors = ['teal', 'navy', 'sage', 'yellow'];
 // Giving status comes from donor_summary.status (migration 011).
-$statusLabels = ['active' => 'Active', 'lybunt' => 'LYBUNT', 'sybunt' => 'SYBUNT', 'inactive' => 'Inactive'];
+$statusLabels = DONOR_STATUS_LABELS;
 $statusTips = ['active' => 'Gave in the last 12 months', 'lybunt' => 'Last gift 12-24 months ago',
                'sybunt' => 'Last gift 24-36 months ago', 'inactive' => 'No dated gift in the last 36 months'];
 
@@ -89,8 +89,9 @@ fishnet_open('Donors', 'donor', 'donor.css');
               <tr><th>Name</th><th>Type</th><th>Contact</th><th>Lifetime giving</th><th>Last gift</th><th>Status</th><th></th></tr>
             </thead>
             <tbody>
-              <?php foreach ($donors as $d): ?>
-              <tr>
+              <?php /* The whole row opens the donor's profile (UF2-101, js/rowLink.js); "Select" stays for keyboard and no-JS users. */ ?>
+              <?php foreach ($donors as $d): $profileUrl = 'donorProfile.php?id=' . (int) $d['id']; ?>
+              <tr class="row-link" data-href="<?= $profileUrl ?>">
                 <td><span class="initials <?= $colors[$d['id'] % 4] ?>"><?= h(initials($d['name'])) ?></span><strong><?= h($d['name']) ?></strong></td>
                 <td><?= h($d['type']) ?></td>
                 <td><?= h($d['contact']) ?></td>
@@ -98,7 +99,7 @@ fishnet_open('Donors', 'donor', 'donor.css');
                 <td><?= $d['last_gift'] ? date('M j, Y', strtotime($d['last_gift'])) : '&mdash;' ?></td>
                 <?php $st = isset($statusLabels[$d['status']]) ? $d['status'] : 'inactive'; ?>
                 <td title="<?= $statusTips[$st] ?>"><span class="status <?= $st ?>"><?= $statusLabels[$st] ?></span></td>
-                <td><a href="donorProfile.php?id=<?= (int)$d['id'] ?>" class="select">Select</a></td>
+                <td><a href="<?= $profileUrl ?>" class="select">Select</a></td>
               </tr>
               <?php endforeach; ?>
               <?php if (!$donors): ?>
@@ -119,5 +120,6 @@ fishnet_open('Donors', 'donor', 'donor.css');
         </div>
       </section>
     <script src="js/liveFilter.js"></script>
+    <script src="js/rowLink.js"></script>
 
 <?php fishnet_close(); ?>
