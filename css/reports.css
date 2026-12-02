@@ -35,3 +35,43 @@
 .rp-tiles { margin-top: 20px; }
 
 @media (max-width: 900px) { .rp-split { grid-template-columns: 1fr; } .rp-tabs { gap: 16px; overflow-x: auto; } }
+
+/* SVG charts (include/reportChart.php) */
+.rp-chart { width: 100%; height: auto; display: block; margin-top: 6px; }
+.rp-chart .grid { stroke: #e5e7e2; stroke-width: 1; }
+.rp-chart .axis-line { stroke: #c9ccc4; stroke-width: 2; }
+.rp-chart .axis { font-size: 12px; fill: #6b6f66; font-family: inherit; }
+.rp-chart .axis.proj { font-style: italic; fill: #9a9e95; }
+.rp-chart .trend { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.rp-chart rect:hover { opacity: 0.85; }
+.c3 { background: #b9bdb3; }
+.legend .ln { width: 22px; height: 0; border-radius: 0; border-top: 3px dashed #1d2e44; vertical-align: 3px; }
+.legend .ln.dot { border-top: 3px dotted #b88a00; }
+.legend .muted { color: var(--muted); }
+
+.rp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-top: 18px; }
+.rp-stats > div { background: #f6f7f4; border-radius: 8px; padding: 12px 14px; }
+.rp-stats .label { font-size: 0.85rem; color: var(--muted); }
+.rp-stats .num { font-size: 1.5rem; font-weight: bold; margin-top: 4px; }
+.rp-stats .sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+.rp-stats .sub.up { color: #2c7a5b; }
+.rp-stats .sub.down { color: #9b2c22; }
+
+.rp-inline { margin-bottom: 16px; }
+.rp-inline label { font-weight: bold; }
+.rp-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-top: 10px; }
+.cmp { background: #f6f7f4; border-radius: 8px; padding: 14px 16px; }
+.cmp .label { font-weight: bold; margin-bottom: 10px; }
+.cmp-row { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 0.9rem; }
+.cmp-row .who { color: var(--muted); }
+.cmp-row .bar { height: 18px; background: #e5e7e2; border-radius: 4px; overflow: hidden; }
+.cmp-row .bar i { display: block; height: 100%; min-width: 2px; }
+.cmp-row .val { font-weight: bold; min-width: 64px; text-align: right; }
+.cmp .sub { font-size: 0.85rem; color: var(--muted); }
+
+@media print {
+  .topbar, .sidebar, .rp-filters, .rp-tabs { display: none !important; }
+  .content { padding: 0 !important; }
+  .rp-card, .tile { break-inside: avoid; box-shadow: none; }
+}
+.rp-gap { margin-top: 28px; }

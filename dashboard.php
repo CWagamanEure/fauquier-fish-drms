@@ -3,6 +3,8 @@
 require_once 'include/fishnet-layout.php';
 require_once 'include/permissions.php';
 require_once 'database/dbinfo.php';
+require_once 'database/dbReports.php';
+require_once 'include/reportChart.php';
 require_once 'database/dbUsers.php';   // user_role_label() for the welcome row (UF2-169)
 
 // ---------- This month's numbers for the three stat cards ----------
@@ -61,6 +63,16 @@ try {
   // A database fault must not print the exception into the page; log it and show dashes.
   error_log('dashboard.php: ' . $e->getMessage());
   $statsError = true;
+}
+$canDonations = fish_can('donations', 'view');
+$chart = null;
+if ($canDonations) {
+  try {
+    $chart = report_dashboard_months();
+    $chartMax = report_nice_max(max(array_map(fn($m) => $m['cash'] + $m['noncash'], $chart)));
+  } catch (mysqli_sql_exception $e) {
+    error_log('dashboard.php chart: ' . $e->getMessage());
+  }
 }
 function dash_num($n) { return rtrim(rtrim(number_format((float) $n, 1), '0'), '.'); }
 
@@ -141,68 +153,33 @@ fishnet_open('Dashboard', 'dashboard', 'dashboard.css');
       </section>
 
       <section class="lower">
-        <!-- not in this sprint (FAKE) -->
         <div class="card chart-card">
           <h2>Giving Trends</h2>
           <div class="legend">
             <span><i class="sw noncash"></i>Non Cash</span>
             <span><i class="sw cash"></i>Cash</span>
           </div>
+          <?php if ($chart === null): ?>
+          <p class="sub"><?= $canDonations ? 'Could not load' : 'No access to donations' ?></p>
+          <?php else: ?>
           <div class="chart">
             <div class="y-axis">
-                              <span>$12,500</span>
-                              <span>$10,000</span>
-                              <span>$7,500</span>
-                              <span>$5,000</span>
-                              <span>$2,500</span>
-                              <span>$0</span>
-                          </div>
+              <?php for ($g = 5; $g >= 0; $g--): ?><span><?= h('$' . number_format($chartMax * $g / 5)) ?></span><?php endfor; ?>
+            </div>
             <div class="bars">
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $5,000 / Non cash $2,000">
-                    <div class="seg noncash" style="height: 16%"></div>
-                    <div class="seg cash" style="height: 40%"></div>
-                  </div>
-                  <span class="x-label">Sept 2025</span>
+              <?php foreach ($chart as $m): ?>
+              <div class="bar-col">
+                <div class="bar" title="<?= h($m['label'] . ': cash $' . number_format($m['cash']) . ' / non cash $' . number_format($m['noncash'])) ?>">
+                  <div class="seg noncash" style="height: <?= round($m['noncash'] / $chartMax * 100, 2) ?>%"></div>
+                  <div class="seg cash" style="height: <?= round($m['cash'] / $chartMax * 100, 2) ?>%"></div>
                 </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $300 / Non cash $700">
-                    <div class="seg noncash" style="height: 5.6%"></div>
-                    <div class="seg cash" style="height: 2.4%"></div>
-                  </div>
-                  <span class="x-label">Sept 2026</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $10,000 / Non cash $1,000">
-                    <div class="seg noncash" style="height: 8%"></div>
-                    <div class="seg cash" style="height: 80%"></div>
-                  </div>
-                  <span class="x-label">Oct 2025</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $1,000 / Non cash $1,000">
-                    <div class="seg noncash" style="height: 8%"></div>
-                    <div class="seg cash" style="height: 8%"></div>
-                  </div>
-                  <span class="x-label">Oct 2026</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $500 / Non cash $7,500">
-                    <div class="seg noncash" style="height: 60%"></div>
-                    <div class="seg cash" style="height: 4%"></div>
-                  </div>
-                  <span class="x-label">Nov 2025</span>
-                </div>
-                              <div class="bar-col">
-                  <div class="bar" title="Cash $7,500 / Non cash $2,500">
-                    <div class="seg noncash" style="height: 20%"></div>
-                    <div class="seg cash" style="height: 60%"></div>
-                  </div>
-                  <span class="x-label">Nov 2026</span>
-                </div>
-                          </div>
+                <span class="x-label"><?= h($m['label']) ?></span>
+              </div>
+              <?php endforeach; ?>
+            </div>
           </div>
-          <p class="x-title">Category</p>
+          <p class="x-title">Each month next to the same month last year &middot; <a href="reports.php">More in Reports</a></p>
+          <?php endif; ?>
         </div>
 
         <div class="card activity">
