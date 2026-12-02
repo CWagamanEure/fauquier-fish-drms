@@ -93,7 +93,7 @@ fishnet_open('Reports', 'reports', ['donor.css', 'forms.css', 'reports.css']);
           $total = array_map(fn($c, $nc) => $c + $nc, $giving['cash'], $giving['noncash']);
           $sum = rep_summary($total, $complete); ?>
         <h2 class="rp-title">Giving by <?= $per ?></h2>
-        <p class="rp-note">Cash gifts and the estimated value of non-cash gifts. Trend lines follow the complete <?= $per ?>s and continue one <?= $per ?> ahead.</p>
+        <p class="rp-note">Cash gifts and the estimated value of non-cash gifts. Trend lines follow the complete <?= $per ?>s<?= $p['next'] ? ' and continue one ' . $per . ' ahead' : '' ?>.<?= count(array_filter($complete)) === 2 ? ' With only two complete ' . $per . 's the trend is a rough guide.' : '' ?></p>
         <?= report_chart($labels, [
               ['name' => 'Cash', 'color' => '#458c9c', 'values' => $giving['cash']],
               ['name' => 'Non-cash (est.)', 'color' => '#f2c744', 'values' => $giving['noncash']],
