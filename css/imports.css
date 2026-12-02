@@ -73,5 +73,21 @@ tbody td.problem { white-space: normal; min-width: 240px; }
 .problem .sub { overflow-wrap: anywhere; }
 .data-cols > * { min-width: 0; }
 td.actions { white-space: normal; min-width: 120px; }
+
+/* ===== Bulk import (importBulk.php, the Single / Bulk toggle on dataImports.php) ===== */
+.mode-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0 6px; }
+.mode-choice { position: relative; cursor: pointer; }
+.mode-choice input { position: absolute; opacity: 0; }
+.mode-choice span { display: flex; flex-direction: column; gap: 2px; height: 100%; padding: 12px 14px 12px 44px; border: 1.5px solid #b9bec5; border-radius: 10px; background: #fff; position: relative; }
+.mode-choice span::before { content: ""; position: absolute; left: 14px; top: 15px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #7d8590; box-sizing: border-box; }
+.mode-choice small { color: var(--muted); font-size: 0.85rem; }
+.mode-choice input:checked + span { border: 2px solid var(--navy); background: #f1f1ec; }
+.mode-choice input:checked + span::before { border: 6px solid var(--navy); }
+.mode-choice input:focus-visible + span { outline: 2px solid var(--teal); outline-offset: 2px; }
+.import-card .mode-bulk { display: none; }
+.import-card:has(#modeBulk:checked) .mode-bulk { display: block; }
+.import-card:has(#modeBulk:checked) .mode-single { display: none; }
+.form-warning { background: #fdf6dc; border: 1px solid #e6cf7a; border-radius: 8px; padding: 12px 16px; color: #7a5a00; font-size: 0.92rem; margin: 12px 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .mode-choices { grid-template-columns: 1fr; } }
 .issue.later { background: #dfe7ec; color: #1d2e44; }
 #add-donor { margin-top: 24px; }

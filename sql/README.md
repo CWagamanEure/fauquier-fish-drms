@@ -21,7 +21,7 @@ files already listed and stops with an error if an applied file was edited after
 
 1. Create `migrations/NNN_short_description.sql` with the next three-digit number. Two files share 019
    (`019_drop_unused_casa_tables.sql` and `019_expenses.sql`, merged from parallel branches); refer to
-   migrations by full filename, and the next number is 024.
+   migrations by full filename, and the next number is 026.
 2. Write it so it can run twice without error: `CREATE TABLE IF NOT EXISTS`,
    `ADD COLUMN IF NOT EXISTS`, `ADD INDEX IF NOT EXISTS`, `CREATE OR REPLACE VIEW/TRIGGER`,
    and backfills guarded by `WHERE target IS NULL`. Foreign keys on existing tables need the
@@ -71,6 +71,8 @@ missing from that list (the pull request check shows a warning). See `docs/deplo
 | `expenses` (019_expenses) | Money out for the Treasurer page; see [Expenses](#expenses-019_expenses-uf2-165) below | UF2-165 |
 | `non_cash_category_values` (020) | Item values page (`itemValues.php`): the last value per item or per lb set for each non-cash category, keyed by the `non_cash_donations.category` ENUM key. "Apply" writes `non_cash_donations.estimated_value` = value × `quantity` (per item) or × `weight_lbs` (per lb, gifts with no weight are skipped), either on every gift in the category or only on gifts with no value yet | UF2-170 |
 | `item_value_years`, `item_value_year_rates` (021) | Item values by fiscal year (calendar year). `item_value_years` lists the years with their own rates; the oldest also covers every earlier year ("2024 and earlier"), and "+ Add year" adds the next one (up to next calendar year). `item_value_year_rates` holds the value per item or per lb for each category and year; "Apply" writes `non_cash_donations.estimated_value` only on gifts received in that year's range. Replaces `non_cash_category_values` (020, now unused; its values were copied to 2024, 2025 and 2026) | UF2-170 |
+| `import_batches.bulk_id`, `source`, `source_file`, `ignored_columns` (024) | Groups each bulk upload and records the detected source, original file, and columns not imported | Bulk imports |
+| `donations.external_source`, `external_id` (025) | Stores source gift identifiers with a unique key so re-imports and concurrent uploads cannot create duplicate gifts | Bulk imports |
 
 `dbevents` doubles as the campaigns table: `donations.eventID` and every `campaign_id` column
 point at it. A `completed` value of `'1'` or `'yes'` hides a campaign from the donation form. Anonymous gifts use donor id 999 (migration 003 guarantees the row exists). Demo rows

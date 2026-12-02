@@ -3,6 +3,7 @@
 import html
 import http.cookiejar
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -14,7 +15,7 @@ import urllib.request
 
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE_URL = "http://127.0.0.1"
+BASE_URL = os.environ.get("FISH_TEST_BASE_URL", "http://127.0.0.1")
 
 # List the application entry points explicitly so accidentally removing a guard
 # does not also remove its regression coverage. Authenticated writes are limited
@@ -28,7 +29,7 @@ addHours.php hours.php
 communications.php addCommunication.php viewCommunication.php
 exportData.php
 addUser.php editUser.php manageUsers.php userPassword.php
-ai-email-gen/index.php
+ai-email-gen/index.php importBulk.php
 """.split()
 PROTECTED_APIS = """
 ai-email-gen/send_email.php donorLookup.php
@@ -211,7 +212,7 @@ class AuthenticationTests(unittest.TestCase):
         # Runs inside the web container over the bind-mounted tree (ROOT), so untracked
         # local .php files are scanned too; CI checks out tracked files only.
         found = sorted(
-            str(path.relative_to(ROOT))
+            path.relative_to(ROOT).as_posix()
             for pattern in ENTRY_POINT_GLOBS
             for path in ROOT.glob(pattern)
         )
