@@ -54,7 +54,7 @@ $importErrors = [
 $importError = fish_str($_GET, 'import_error');
 $importMessage = $importError === 'file' ? (string) ($_SESSION['import_message'] ?? 'The file could not be read.') : ($importErrors[$importError] ?? null);
 unset($_SESSION['import_message']);
-$reviewNotes = ['imported' => 'Row imported.', 'skipped' => 'Row skipped.', 'failed' => 'That row still has a problem; use Fix.'];
+$reviewNotes = ['imported' => 'Row imported.', 'skipped' => 'Row discarded.', 'later' => 'Row moved to Needs review.', 'failed' => 'That row still has a problem; use Fix.'];
 $reviewNote = $reviewNotes[fish_str($_GET, 'review')] ?? (fish_str($_GET, 'import_done') === 'cancelled' ? 'Import cancelled. Nothing was saved.' : null);
 $canImportAny = false;
 foreach (array_keys($imports) as $k) { $canImportAny = $canImportAny || import_can($k); }
@@ -182,13 +182,13 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
         </section>
 
         <!-- ===== Needs review ===== -->
-        <section class="card table-card">
+        <section class="card table-card" id="needs-review">
           <h2 class="section-title">Needs review <span class="count"><?= count($review) ?></span></h2>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Import</th><th>Row</th><th>Problem</th><th></th></tr></thead>
               <tbody>
-                <?php foreach ($review as $r): $dup = $r['status'] === 'duplicate'; ?>
+                <?php foreach ($review as $r): $dup = import_row_is_duplicate($r); ?>
                 <tr>
                   <td><?= h($typeLabel($r['import_type'])) ?><span class="sub"><?= h(date('M j', strtotime($r['batch_at']))) ?> · <?= h($r['file_name']) ?></span></td>
                   <td><?= (int) $r['sheet_row'] ?></td>
@@ -199,7 +199,7 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
                     <?php if ($dup): ?>
                     <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="force"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><button type="submit" class="edit">Import anyway</button></form>
                     <?php endif; ?>
-                    <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><button type="submit" class="edit">Skip</button></form>
+                    <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="discard"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><button type="submit" class="edit">Discard</button></form>
                   </td>
                 </tr>
                 <?php endforeach; ?>

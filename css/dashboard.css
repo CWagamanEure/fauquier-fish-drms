@@ -101,3 +101,6 @@
 @media (max-width: 700px) {
   .stats { grid-template-columns: 1fr; }
 }
+
+a.stat-link { display: block; text-decoration: none; }
+a.stat-link:hover, a.stat-link:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
