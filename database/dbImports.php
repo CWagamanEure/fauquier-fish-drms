@@ -28,6 +28,7 @@ const IMPORT_TYPES = [
     'Deposit date' => [false, '10/16/2026'], 'Campaign' => [false, 'Thanksgiving Drive'], 'In honor of' => [false, ''],
     'Send receipt' => [false, 'Yes'], 'Reason / notes' => [false, 'Annual gift'],
     'Source' => [false, ''], 'Source ID' => [false, ''], 'Donor organization' => [false, '']]],   // optional: the site a gift came from and its id there (migration 020)
+
   'noncash' => ['label' => 'Non-cash donations', 'columns' => [
     'Date received' => [true, '10/20/2026'], 'Donor email' => [false, 'jane.smith@example.com'], 'Donor ID' => [false, ''],
     'Donor first name' => [false, 'Jane'], 'Donor last name' => [false, 'Smith'], 'Item description' => [true, 'Canned green beans'],
@@ -156,8 +157,10 @@ function import_find_donor($idText, $email, $first, $last, $org = '') {
             $stmt = $con->prepare('SELECT id FROM donors WHERE LOWER(email) = LOWER(?) AND is_active = 1 AND id <> ?');
             $anon = DONOR_ANONYMOUS_ID;
             $stmt->bind_param('si', $email, $anon);
-        } elseif ($org !== '') {   // an organization or foundation given by name (cash gifts only)
-            $stmt = $con->prepare("SELECT id FROM donors WHERE LOWER(org_name) = LOWER(?) AND donor_type IN ('organization', 'foundation') AND is_active = 1 AND id <> ?");
+        } elseif ($org !== '') {
+            // an organization or foundation given by name (cash gifts only)
+            $stmt = $con->prepare("SELECT id FROM donor_summary WHERE LOWER(org_name) = LOWER(?) AND donor_type IN ('organization', 'foundation')
+                                   AND is_active = 1 AND is_anonymous = 0 AND id <> ?");
             $anon = DONOR_ANONYMOUS_ID;
             $stmt->bind_param('si', $org, $anon);
         } else {
@@ -235,7 +238,8 @@ function import_check_row($type, array $cells, array &$seen, $rowNo = '?') {
         $emailCol = $type === 'volunteer' ? 'Volunteer email' : 'Donor email';
         $firstCol = in_array($type, ['cash', 'noncash'], true) ? 'Donor first name' : 'First name';
         $lastCol = in_array($type, ['cash', 'noncash'], true) ? 'Donor last name' : 'Last name';
-        [$donorId, $donorError] = import_find_donor($cells['Donor ID'], $cells[$emailCol], $cells[$firstCol], $cells[$lastCol], $type === 'cash' ? $cells['Donor organization'] : '');
+        [$donorId, $donorError] = import_find_donor($cells['Donor ID'], $cells[$emailCol], $cells[$firstCol], $cells[$lastCol],
+            $type === 'cash' ? $cells['Donor organization'] : '');
         if ($donorError) { $errors[] = $donorError; }
         $anonymous = $donorId === null && $donorError === null;
         if ($anonymous && !in_array($type, ['cash', 'noncash'], true)) {
@@ -261,6 +265,7 @@ function import_check_row($type, array $cells, array &$seen, $rowNo = '?') {
             }
             if (import_yes($cells['Send receipt'])) { $post['send_receipt'] = '1'; }
             $form = donation_form_from_post($post, $type);
+
             if ($type === 'cash') {   // the gift's id on another site (bulk imports): kept so the same gift is never imported twice
                 $form['ext_source'] = $cells['Source'];
                 $form['ext_id'] = $cells['Source ID'];
@@ -811,7 +816,7 @@ function import_row_summary($type, array $data) {
     };
     switch ($type) {
         case 'donors':    return $pick(['Organization name', 'First name', 'Last name', 'Email']);
-        case 'cash':      return $pick(['Donation date', 'Donor email', 'Donor first name', 'Donor last name', 'Amount']);
+        case 'cash':      return $pick(['Donation date', 'Donor email', 'Donor organization', 'Donor first name', 'Donor last name', 'Amount']);
         case 'noncash':   return $pick(['Date received', 'Donor email', 'Donor first name', 'Donor last name', 'Item description', 'Quantity']);
         case 'volunteer': return $pick(['Date', 'Volunteer email', 'First name', 'Last name', 'Hours']);
         default:          return $pick(['Date', 'Donor email', 'First name', 'Last name', 'Type', 'Subject']);

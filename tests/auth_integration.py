@@ -3,6 +3,7 @@
 import html
 import http.cookiejar
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -14,7 +15,7 @@ import urllib.request
 
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE_URL = "http://127.0.0.1"
+BASE_URL = os.environ.get("FISH_TEST_BASE_URL", "http://127.0.0.1")
 
 # List the application entry points explicitly so accidentally removing a guard
 # does not also remove its regression coverage. Authenticated writes are limited

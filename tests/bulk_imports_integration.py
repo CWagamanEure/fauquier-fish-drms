@@ -1,6 +1,7 @@
 """Bulk import (importBulk.php) against the real handler and tables, plus the source converters on their own.
 Run via `make test-bulk` (or `python3 tests/bulk_imports_integration.py` from the project root) with the local
-stack up. Needs migrations 019 and 020 applied. Everything is synthetic: the suite creates two accounts, donors
+
+stack up. Needs migrations 024 and 025 applied. Everything is synthetic: the suite creates two accounts, donors
 marked with a per-test random string, uploads CSV / XLSX files built here through importHandler.php, checks the
 real import_batches, import_rows, donors and donations, and removes all of it afterwards.
 
@@ -460,7 +461,7 @@ class BulkImportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not fixture("migrations_ready"):
-            raise AssertionError("run make migrate first: migrations 019 and 020 are needed")
+            raise AssertionError("run make migrate first: migrations 024 and 025 are needed")
         prefix = "bulk_test_" + secrets.token_hex(5)
         cls.users = {role: {"id": f"{prefix}_{role}", "name": f"Bulk test {role}", "first": "Bulk", "last": role.capitalize(),
                             "password": "Blk9!" + secrets.token_hex(8), "role": role} for role in ("admin", "viewer")}
@@ -863,3 +864,4 @@ class BulkImportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

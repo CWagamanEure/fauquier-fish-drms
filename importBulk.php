@@ -18,6 +18,7 @@ if (!fish_can('data_import', 'edit')) {
 
 $bulkId = fish_str($_GET, 'bulk');
 $batches = preg_match('/^[a-f0-9]{16}$/', $bulkId) ? bulk_batches($bulkId) : [];
+$batches = array_values(array_filter($batches, function ($batch) { return import_can($batch['import_type']); }));
 $results = isset($_SESSION['bulk_results'][$bulkId]) && is_array($_SESSION['bulk_results'][$bulkId]) ? $_SESSION['bulk_results'][$bulkId] : [];
 if (!$batches && !$results) { header('Location: dataImports.php', true, 303); exit; }
 $done = fish_str($_GET, 'done');
@@ -64,12 +65,18 @@ fishnet_open('Bulk import', 'imports', ['donor.css', 'forms.css', 'imports.css']
         $ignored = array_values(array_filter(array_map('trim', explode(',', $info['ignored'])), 'strlen'));
         $ready = $imported = $review = 0; $open = false;
         foreach ($info['batches'] as $b) {
-          $ready += $b['counts']['ready']; $imported += $b['counts']['imported']; $review += $b['counts']['error'] + $b['counts']['duplicate'];
+          $ready += $b['counts']['ready'];
+          $imported += $b['counts']['imported'];
+          $review += $b['counts']['error'] + $b['counts']['duplicate'] + $b['counts']['review'];
           if ($b['status'] === 'checked') { $open = true; }
         }
         $problems = [];
         foreach ($info['batches'] as $b) {
-          foreach (import_batch_rows((int) $b['id'], ['error', 'duplicate']) as $row) { $row['type'] = $b['import_type']; $row['bstatus'] = $b['status']; $problems[] = $row; }
+          foreach (import_batch_rows((int) $b['id'], ['error', 'duplicate', 'review']) as $row) {
+              $row['type'] = $b['import_type'];
+              $row['bstatus'] = $b['status'];
+              $problems[] = $row;
+          }
         }
       ?>
       <?php if ($ignored): ?>
@@ -92,7 +99,7 @@ fishnet_open('Bulk import', 'imports', ['donor.css', 'forms.css', 'imports.css']
                 <td><?= h($typeLabel($b['import_type'])) ?></td>
                 <td><?= (int) $b['rows_total'] ?></td>
                 <td><?= $b['status'] === 'checked' ? $c['ready'] : $c['imported'] ?></td>
-                <td><?= $c['error'] + $c['duplicate'] ?></td>
+                <td><?= $c['error'] + $c['duplicate'] + $c['review'] ?></td>
                 <td><?= $c['skipped'] ?></td>
                 <td><?php if ($b['status'] === 'checked'): ?><span class="status pending">Not imported yet</span>
                     <?php elseif ($b['status'] === 'cancelled'): ?><span class="status off">Cancelled</span>
@@ -121,18 +128,18 @@ fishnet_open('Bulk import', 'imports', ['donor.css', 'forms.css', 'imports.css']
           <table>
             <thead><tr><th>Data</th><th>Row</th><th>Problem</th><th></th></tr></thead>
             <tbody>
-              <?php foreach (array_slice($problems, 0, $limit) as $r): $dup = $r['status'] === 'duplicate'; ?>
+              <?php foreach (array_slice($problems, 0, $limit) as $r): $dup = import_row_is_duplicate($r); $later = $r['status'] === 'review'; ?>
               <tr>
                 <td><?= h($typeLabel($r['type'])) ?></td>
                 <td><?= (int) $r['sheet_row'] ?></td>
-                <td class="problem"><span class="issue <?= $dup ? 'dup' : 'error' ?>"><?= $dup ? 'Possible duplicate' : 'Error' ?></span>
+                <td class="problem"><span class="issue <?= $dup ? 'dup' : 'error' ?>"><?= $dup ? 'Possible duplicate' : 'Error' ?></span><?php if ($later): ?> <span class="issue later">Skipped for now</span><?php endif; ?>
                     <span class="sub"><?= h(import_row_summary($r['type'], $r['data'])) ?></span><span class="sub"><?= h((string) $r['problem']) ?></span></td>
                 <td class="actions">
                   <a class="edit" href="importFix.php?row=<?= (int) $r['id'] ?>&amp;back=bulk">Fix</a>
                   <?php if ($dup): ?>
                   <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="force"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><input type="hidden" name="back" value="bulk"><button type="submit" class="edit">Import anyway</button></form>
                   <?php endif; ?>
-                  <form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><input type="hidden" name="back" value="bulk"><button type="submit" class="edit">Skip</button></form>
+                  <?php if (!$later): ?><form method="post" action="importHandler.php" class="inline-form"><?= auth_csrf_field() ?><input type="hidden" name="action" value="skip"><input type="hidden" name="row" value="<?= (int) $r['id'] ?>"><input type="hidden" name="back" value="bulk"><button type="submit" class="edit">Skip</button></form><?php endif; ?>
                 </td>
               </tr>
               <?php endforeach; ?>

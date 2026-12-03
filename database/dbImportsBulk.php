@@ -1,7 +1,7 @@
 <?php
 // Bulk import data layer (importHandler.php bulk_* actions, importBulk.php). A bulk file is read into a workbook,
 // matched to a source (include/importSources.php), converted to the template rows of the single-template
-// importer and stored as one import_batches row per type (migration 019 adds the bulk columns). Rows are checked
+// importer and stored as one import_batches row per type (migration 024 adds the bulk columns). Rows are checked
 // with the same import_check_full() as a single import, so the review, Fix, Import anyway, Skip and save steps
 // are shared. On top of that this file adds what a whole dump needs:
 //   * donor matching on name, email, phone and address (bulk_match_donor): the same person is reused, a person
@@ -36,8 +36,9 @@ function bulk_match_donor(array $form) {
     $zip = substr(trim((string) $form['zip']), 0, 5);
 
     $con = connect();
-    $stmt = $con->prepare("SELECT id, donor_type, `first`, `last`, org_name, email, phone, street, zip FROM donors
-        WHERE is_active = 1 AND id <> ? AND (
+
+    $stmt = $con->prepare("SELECT id, donor_type, `first`, `last`, org_name, email, phone, street, zip FROM donor_summary
+        WHERE is_active = 1 AND is_anonymous = 0 AND id <> ? AND (
               (? <> '' AND LOWER(COALESCE(email, '')) = ?)
            OR (? <> '' AND LOWER(TRIM(CONCAT_WS(' ', `first`, `last`))) = ?)
            OR (? <> '' AND LOWER(COALESCE(org_name, '')) = ?)

@@ -39,7 +39,7 @@ function import_forbidden() {
     exit;
 }
 
-/** The files of a multi-file input as a list of ['name', 'tmp', 'error', 'size'], leaving out empty slots. */
+/** The files of a multi-file input as a list of ['name', 'extension', 'tmp', 'error', 'size'], leaving out empty slots. */
 function bulk_uploaded_files($f) {
     if (!is_array($f) || !isset($f['name']) || !is_array($f['name'])) { return []; }
     $out = [];
@@ -72,37 +72,43 @@ $action = fish_str($_POST, 'action');
 $user = auth_current_user()->get_id();
 
 try {
+    if ($action === 'bulk_import' || $action === 'bulk_cancel') {
+        $bulkId = fish_str($_POST, 'bulk');
+        if (!fish_can('data_import', 'edit')) { import_forbidden(); }
+        if ($bulkId === '') { import_back('dataImports.php'); }
+        if (!preg_match('/^[a-f0-9]{16}$/', $bulkId)) { import_forbidden(); }
+
+        $batches = bulk_batches($bulkId, fish_str($_POST, 'file'), ['checked']);
+        if (!$batches) { import_back('importBulk.php', ['bulk' => $bulkId]); }
+        set_time_limit(900);
+        ini_set('memory_limit', '1024M');
+        foreach ($batches as $b) {   // donors come first in every file, so gifts, hours and contacts find them
+            if (!import_can($b['import_type'])) { continue; }
+            if ($action === 'bulk_cancel') { import_batch_cancel((int) $b['id']); }
+            else { bulk_run_batch($b, $user); }
+        }
+        import_back('importBulk.php', ['bulk' => $bulkId, 'done' => $action === 'bulk_cancel' ? 'cancelled' : 'imported']);
+    }
+
     if ($action === 'bulk_upload') {
         if (!fish_can('data_import', 'edit')) { import_forbidden(); }
         $files = bulk_uploaded_files($_FILES['files'] ?? null);
         if (!$files) { import_back('dataImports.php', ['import_error' => 'nofile']); }
         if (count($files) > IMPORT_BULK_MAX_FILES) { import_back('dataImports.php', ['import_error' => 'bulk_count']); }
+
         set_time_limit(900);
         ini_set('memory_limit', '1024M');
         $bulkId = bin2hex(random_bytes(8));
         $results = [];
         $names = [];
         foreach ($files as $f) {
-            $base = $f['name'];   // two files with one name get (2), (3): batches are told apart by file name
+            $base = $f['name'];
             for ($k = 2; isset($names[$f['name']]); $k++) { $f['name'] = $base . ' (' . $k . ')'; }
             $names[$f['name']] = true;
-            $results[] = bulk_handle_upload($f, $bulkId, $user);   // one file never affects another
+            $results[] = bulk_handle_upload($f, $bulkId, $user);
         }
         $_SESSION['bulk_results'] = [$bulkId => $results];
         import_back('importBulk.php', ['bulk' => $bulkId]);
-    }
-
-    if ($action === 'bulk_import' || $action === 'bulk_cancel') {
-        $bulkId = fish_str($_POST, 'bulk');
-        $batches = $bulkId === '' ? [] : bulk_batches($bulkId, fish_str($_POST, 'file'), ['checked']);
-        if (!$batches) { import_back($bulkId === '' ? 'dataImports.php' : 'importBulk.php', $bulkId === '' ? [] : ['bulk' => $bulkId]); }
-        set_time_limit(900);
-        ini_set('memory_limit', '1024M');
-        foreach ($batches as $b) {   // donors come first in every file, so gifts, hours and contacts find them
-            if (!import_can($b['import_type'])) { continue; }
-            if ($action === 'bulk_cancel') { import_batch_cancel((int) $b['id']); } else { bulk_run_batch($b, $user); }
-        }
-        import_back('importBulk.php', ['bulk' => $bulkId, 'done' => $action === 'bulk_cancel' ? 'cancelled' : 'imported']);
     }
 
     if ($action === 'upload') {

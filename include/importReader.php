@@ -67,10 +67,10 @@ function import_read_csv($path) {
 }
 
 /**
- * XLSX: the first worksheet as a list of rows. Numbers formatted as dates or times come back as text.
+ * XLSX: one worksheet as a list of rows. Numbers formatted as dates or times come back as text.
  * Returns null when the file cannot be read, false when it is too large: any part over
- * IMPORT_MAX_PART_BYTES unzipped, or a cell below row IMPORT_MAX_ROWS + 1 (cell positions come from the file,
- * so they are checked before anything is built from them).
+ * $maxPart unzipped, or a cell below row $maxRows + 1 (cell positions come from the file, so they are checked
+ * before anything is built from them).
  */
 function import_read_xlsx($path, $sheetIndex = 0, $maxRows = IMPORT_MAX_ROWS, $maxPart = IMPORT_MAX_PART_BYTES) {
     $zip = new ZipArchive();
@@ -88,7 +88,7 @@ function import_read_xlsx($path, $sheetIndex = 0, $maxRows = IMPORT_MAX_ROWS, $m
         return $doc === false ? null : $doc;
     };
 
-    // First sheet's file from the workbook relationships (usually xl/worksheets/sheet1.xml).
+    // The selected sheet's file from the workbook relationships (usually xl/worksheets/sheetN.xml).
     $sheetPath = 'xl/worksheets/sheet' . ((int) $sheetIndex + 1) . '.xml';
     $wb = $read('xl/workbook.xml');
     $rels = $read('xl/_rels/workbook.xml.rels');
@@ -200,7 +200,7 @@ function import_xlsx_sheet_names($path) {
     libxml_use_internal_errors($prev);
     $names = [];
     if ($doc && isset($doc->sheets->sheet)) {
-        foreach ($doc->sheets->sheet as $sh) { $names[] = (string) $sh['name']; }
+        foreach ($doc->sheets->sheet as $sheet) { $names[] = (string) $sheet['name']; }
     }
     return $names ?: ['Sheet1'];
 }
