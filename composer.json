@@ -1,0 +1,14 @@
+{
+  "name": "fauquier-fish/fish-net",
+  "description": "FISH NET PHP application test dependencies",
+  "type": "project",
+  "require-dev": {
+    "phpunit/phpunit": "^11.5"
+  },
+  "scripts": {
+    "test:unit": "phpunit"
+  },
+  "config": {
+    "sort-packages": true
+  }
+}

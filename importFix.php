@@ -21,7 +21,9 @@ if (!import_can($type)) {
     fishnet_close();
     exit;
 }
-$toPreview = fish_str($_GET, 'back') === 'preview';
+$backTo = fish_str($_GET, 'back');
+$toPreview = $backTo === 'preview';
+$toBulk = $backTo === 'bulk' && !empty($batch['bulk_id']);
 $cells = import_cells($type, $row['data']);
 $inReview = $row['status'] === 'review';
 $canSkip = !$inReview && $batch['status'] === 'checked';   // rows of an imported file are already in Needs review
@@ -38,7 +40,8 @@ if ($saved && (int) $saved['row'] === (int) $row['id']) {
 }
 unset($_SESSION['import_donor_form']);
 $addedId = fish_str($_GET, 'donor_added');
-$backQuery = $toPreview ? '<input type="hidden" name="back" value="preview">' : '';
+$backQuery = $toPreview ? '<input type="hidden" name="back" value="preview">'
+    : ($toBulk ? '<input type="hidden" name="back" value="bulk">' : '');
 
 fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.css']);
 ?>
@@ -73,7 +76,7 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
         <div class="preview-actions">
           <button type="submit" class="btn btn-yellow"><?= $savesNow ? 'Save &amp; import' : 'Save &amp; re-check' ?></button>
           <?php if ($canSkip): ?><button type="submit" class="btn btn-outline" form="skipForm">Skip for now</button><?php endif; ?>
-          <a class="btn btn-outline" href="<?= $toPreview ? 'importPreview.php?id=' . (int) $batch['id'] : 'dataImports.php' ?>">Cancel</a>
+          <a class="btn btn-outline" href="<?= $toPreview ? 'importPreview.php?id=' . (int) $batch['id'] : ($toBulk ? 'importBulk.php?bulk=' . urlencode($batch['bulk_id']) : 'dataImports.php') ?>">Cancel</a>
         </div>
         <?php if ($canSkip): ?><p class="fine">Skip for now moves this row to Needs review on Data &amp; Imports so the rest of the file can be imported.</p><?php endif; ?>
       </form>

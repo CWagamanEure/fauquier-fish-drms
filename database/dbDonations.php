@@ -411,13 +411,22 @@ function donation_create($kind, array $form, $byUser) {
         $con = connect();
         if ($kind === 'noncash') {
             $stmt = $con->prepare('INSERT INTO non_cash_donations SET ' . DONATION_NONCASH_COLUMNS . ', recorded_by = ?');
-            $types = DONATION_NONCASH_TYPES . 's';
+            $types = DONATION_NONCASH_TYPES;
+            $values = donation_bind_values($kind, $form);
         } else {
-            $stmt = $con->prepare('INSERT INTO donations SET ' . DONATION_CASH_COLUMNS . ', thanked = 0, recorded_by = ?');
-            $types = DONATION_CASH_TYPES . 's';
+            $columns = DONATION_CASH_COLUMNS;
+            $types = DONATION_CASH_TYPES;
+            $values = donation_bind_values($kind, $form);
+            if (($form['ext_id'] ?? '') !== '') {
+                $columns .= ', external_source = ?, external_id = ?';
+                $types .= 'ss';
+                $values[] = $form['ext_source'];
+                $values[] = $form['ext_id'];
+            }
+            $stmt = $con->prepare('INSERT INTO donations SET ' . $columns . ', thanked = 0, recorded_by = ?');
         }
-        $values = donation_bind_values($kind, $form);
         $values[] = $byUser;
+        $types .= 's';
         $stmt->bind_param($types, ...$values);
         $stmt->execute();
         $id = (int) $con->insert_id;

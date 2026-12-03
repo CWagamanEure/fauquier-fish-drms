@@ -8,10 +8,15 @@
 //   action=add_donor row + donor    -> creates the donor the row could not find, then re-checks the row
 //   action=force   row              -> a duplicate is imported anyway
 //   action=fix     row + cells[...] -> the row's cells are replaced, re-checked and imported if they pass
+//   action=bulk_upload files[]      -> each file is detected, converted and checked on its own, then importBulk.php
+//   action=bulk_import bulk [file]  -> imports the checked batches of one bulk upload (one file, or all), donors first
+//   action=bulk_cancel bulk [file]  -> drops the checked batches of one bulk upload (one file, or all)
 // Every action checks import_can() for the batch's type.
 require_once 'include/fishnet-layout.php';
 require_once 'include/importReader.php';
+require_once 'include/importBulkReader.php';
 require_once 'database/dbImports.php';
+require_once 'database/dbImportsBulk.php';
 require_once 'database/dbDonors.php';
 require_once 'include/permissions.php';
 ini_set('display_errors', '0');
@@ -34,10 +39,78 @@ function import_forbidden() {
     exit;
 }
 
+/** The files of a multi-file input as a list of ['name', 'extension', 'tmp', 'error', 'size'], leaving out empty slots. */
+function bulk_uploaded_files($f) {
+    if (!is_array($f) || !isset($f['name']) || !is_array($f['name'])) { return []; }
+    $out = [];
+    foreach ($f['name'] as $i => $name) {
+        $err = (int) ($f['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+        if ($err === UPLOAD_ERR_NO_FILE) { continue; }
+        $name = basename((string) $name);
+        $out[] = ['name' => $name, 'extension' => strtolower(pathinfo($name, PATHINFO_EXTENSION)),
+                  'tmp' => (string) ($f['tmp_name'][$i] ?? ''), 'error' => $err, 'size' => (int) ($f['size'][$i] ?? 0)];
+    }
+    return $out;
+}
+
+/** One uploaded file, on its own: size and type checks, read, detect, convert, check, store. Returns bulk_process_file()'s result shape. */
+function bulk_handle_upload(array $f, $bulkId, $user) {
+    $fail = function ($message) use ($f) {
+        return ['file' => $f['name'], 'ok' => false, 'source' => null, 'label' => '', 'error' => $message, 'ignored' => [], 'messages' => [], 'batches' => [], 'noaccess' => []];
+    };
+    if (in_array($f['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || $f['size'] > IMPORT_BULK_MAX_BYTES) {
+        return $fail('The file is too big (' . (int) (IMPORT_BULK_MAX_BYTES / 1048576) . ' MB at most).');
+    }
+    if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp'])) { return $fail('The file could not be uploaded. Choose it again.'); }
+    $workbook = import_read_workbook($f['tmp'], $f['extension'], $f['name']);
+    @unlink($f['tmp']);   // the file itself is never kept; only the checked rows are stored
+    if ($workbook['error'] !== null) { return $fail($workbook['error']); }
+    return bulk_process_file($workbook, $f['name'], $bulkId, $user);
+}
+
 $action = fish_str($_POST, 'action');
 $user = auth_current_user()->get_id();
 
 try {
+    if ($action === 'bulk_import' || $action === 'bulk_cancel') {
+        $bulkId = fish_str($_POST, 'bulk');
+        if (!fish_can('data_import', 'edit')) { import_forbidden(); }
+        if ($bulkId === '') { import_back('dataImports.php'); }
+        if (!preg_match('/^[a-f0-9]{16}$/', $bulkId)) { import_forbidden(); }
+
+        $batches = bulk_batches($bulkId, fish_str($_POST, 'file'), ['checked']);
+        if (!$batches) { import_back('importBulk.php', ['bulk' => $bulkId]); }
+        set_time_limit(900);
+        ini_set('memory_limit', '1024M');
+        foreach ($batches as $b) {   // donors come first in every file, so gifts, hours and contacts find them
+            if (!import_can($b['import_type'])) { continue; }
+            if ($action === 'bulk_cancel') { import_batch_cancel((int) $b['id']); }
+            else { bulk_run_batch($b, $user); }
+        }
+        import_back('importBulk.php', ['bulk' => $bulkId, 'done' => $action === 'bulk_cancel' ? 'cancelled' : 'imported']);
+    }
+
+    if ($action === 'bulk_upload') {
+        if (!fish_can('data_import', 'edit')) { import_forbidden(); }
+        $files = bulk_uploaded_files($_FILES['files'] ?? null);
+        if (!$files) { import_back('dataImports.php', ['import_error' => 'nofile']); }
+        if (count($files) > IMPORT_BULK_MAX_FILES) { import_back('dataImports.php', ['import_error' => 'bulk_count']); }
+
+        set_time_limit(900);
+        ini_set('memory_limit', '1024M');
+        $bulkId = bin2hex(random_bytes(8));
+        $results = [];
+        $names = [];
+        foreach ($files as $f) {
+            $base = $f['name'];
+            for ($k = 2; isset($names[$f['name']]); $k++) { $f['name'] = $base . ' (' . $k . ')'; }
+            $names[$f['name']] = true;
+            $results[] = bulk_handle_upload($f, $bulkId, $user);
+        }
+        $_SESSION['bulk_results'] = [$bulkId => $results];
+        import_back('importBulk.php', ['bulk' => $bulkId]);
+    }
+
     if ($action === 'upload') {
         $type = fish_str($_POST, 'type');
         if (!isset(IMPORT_TYPES[$type])) { import_back('dataImports.php', ['import_error' => 'type']); }
@@ -110,9 +183,11 @@ try {
         $batch = $row ? import_batch_get((int) $row['batch_id']) : null;
         if (!$row || !$batch) { import_back('dataImports.php'); }
         if (!import_can($batch['import_type'])) { import_forbidden(); }
-        $back = fish_str($_POST, 'back') === 'preview' ? ['importPreview.php', ['id' => $batch['id']]] : ['dataImports.php', []];
+        $backTo = fish_str($_POST, 'back');
+        $back = $backTo === 'preview' ? ['importPreview.php', ['id' => $batch['id']]]
+              : ($backTo === 'bulk' && !empty($batch['bulk_id']) ? ['importBulk.php', ['bulk' => $batch['bulk_id']]] : ['dataImports.php', []]);
         if (!in_array($row['status'], ['error', 'duplicate', 'review'], true)) { import_back(...$back); }
-        $fixPage = ['row' => $row['id']] + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : []);
+        $fixPage = ['row' => $row['id']] + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : ($back[0] === 'importBulk.php' ? ['back' => 'bulk'] : []));
         // Skip and Discard only change a row still in the status this request read, so a row imported meanwhile stays imported.
         if ($action === 'skip') {
             $ok = $row['status'] === 'review' || import_row_move((int) $row['id'], $row['status'], 'review', $user, $row['status']);
