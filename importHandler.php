@@ -154,7 +154,11 @@ try {
         if ($action === 'cancel') {
             if (!import_batch_cancel((int) $batch['id'])) { import_back('importPreview.php', ['id' => $batch['id']]); }
             $counts = import_batch_counts((int) $batch['id']);
+            if (!empty($batch['bulk_id']) && count(bulk_batches($batch['bulk_id'], '', ['checked'])) > 0) {
+                import_back('importBulk.php', ['bulk' => $batch['bulk_id']]);
+            }
             import_back('dataImports.php', ['import_done' => 'cancelled', 'kept' => $counts['imported'], 'waiting' => $counts['review']]);
+
         }
         // Claim the batch so a double-clicked Import (or a resubmit) cannot run the rows twice. The session
         // stays open while the rows are saved (2000 rows at most), so a sign-out waits for it to finish.
@@ -186,7 +190,8 @@ try {
         $backTo = fish_str($_POST, 'back');
         $back = $backTo === 'preview' ? ['importPreview.php', ['id' => $batch['id']]]
               : ($backTo === 'bulk' && !empty($batch['bulk_id']) ? ['importBulk.php', ['bulk' => $batch['bulk_id']]] : ['dataImports.php', []]);
-        if (!in_array($row['status'], ['error', 'duplicate', 'review'], true)) { import_back(...$back); }
+        $isReadyFix = $row['status'] === 'ready' && $action === 'fix' && $batch['status'] === 'checked';
+        if (!$isReadyFix && !in_array($row['status'], ['error', 'duplicate', 'review'], true)) { import_back(...$back); }
         $fixPage = ['row' => $row['id']] + ($back[0] === 'importPreview.php' ? ['back' => 'preview'] : ($back[0] === 'importBulk.php' ? ['back' => 'bulk'] : []));
         // Skip and Discard only change a row still in the status this request read, so a row imported meanwhile stays imported.
         if ($action === 'skip') {

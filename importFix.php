@@ -8,7 +8,9 @@ require_once 'include/permissions.php';
 
 $row = import_row_get((int) fish_str($_GET, 'row'));
 $batch = $row ? import_batch_get((int) $row['batch_id']) : null;
-if (!$row || !$batch || !in_array($row['status'], ['error', 'duplicate', 'review'], true)
+$okStatus = $row && (in_array($row['status'], ['error', 'duplicate', 'review'], true)
+                     || ($row['status'] === 'ready' && $batch && $batch['status'] === 'checked'));
+if (!$row || !$batch || !$okStatus
     || ($batch['status'] === 'cancelled' && $row['status'] !== 'review')) {
     header('Location: dataImports.php', true, 303);
     exit;
@@ -26,7 +28,7 @@ $toPreview = $backTo === 'preview';
 $toBulk = $backTo === 'bulk' && !empty($batch['bulk_id']);
 $cells = import_cells($type, $row['data']);
 $inReview = $row['status'] === 'review';
-$canSkip = !$inReview && $batch['status'] === 'checked';   // rows of an imported file are already in Needs review
+$canSkip = !$inReview && $row['status'] !== 'ready' && $batch['status'] === 'checked';
 $savesNow = $inReview || $batch['status'] !== 'checked';
 $canAddDonor = import_row_needs_donor($type, $row) && fish_can('donors', 'edit');
 $donorForm = ['type' => 'Individual', 'org_name' => '', 'phone' => '', 'street' => '', 'city' => '', 'state' => 'VA', 'zip' => '',
@@ -43,6 +45,7 @@ $addedId = fish_str($_GET, 'donor_added');
 $backQuery = $toPreview ? '<input type="hidden" name="back" value="preview">'
     : ($toBulk ? '<input type="hidden" name="back" value="bulk">' : '');
 
+$allCampaigns = import_all_campaign_names();
 fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.css']);
 ?>
 
@@ -55,10 +58,11 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
       </section>
 
       <?php if (ctype_digit($addedId)): ?><div class="form-success" role="status">Donor added (Donor ID <?= (int) $addedId ?>) and linked to this row.</div><?php endif; ?>
-      <div class="form-errors" role="alert">
-        <?= fish_str($_GET, 'failed') !== '' ? 'Still not saved: ' : '' ?><?= h((string) $row['problem']) ?>
-      </div>
-
+      <?php if ((string) $row['problem'] !== ''): ?>
+        <div class="form-errors" role="alert">
+          <?= fish_str($_GET, 'failed') !== '' ? 'Still not saved: ' : '' ?><?= h((string) $row['problem']) ?>
+        </div>
+        <?php endif; ?>
       <form class="card form-card fix-form" method="post" action="importHandler.php">
         <?= auth_csrf_field() ?>
         <input type="hidden" name="action" value="fix">
@@ -68,8 +72,12 @@ fishnet_open('Fix import row', 'imports', ['donor.css', 'forms.css', 'imports.cs
           <?php foreach (IMPORT_TYPES[$type]['columns'] as $h => [$required]): $id = 'c' . md5($h); ?>
           <div class="field">
             <label for="<?= $id ?>"><?= h($h) ?><?= $required ? ' *' : '' ?></label>
-            <input type="text" id="<?= $id ?>" name="cells[<?= h($h) ?>]" value="<?= h($cells[$h]) ?>">
+            <input type="text" id="<?= $id ?>" name="cells[<?= h($h) ?>]" value="<?= h($cells[$h]) ?>"
+              <?= $h === 'Campaign' ? 'list="campaignList" autocomplete="off" placeholder="Type to search all campaigns"' : '' ?>>
           </div>
+          <datalist id="campaignList">
+            <?php foreach ($allCampaigns as $c): ?><option value="<?= h($c['name']) ?>"><?= h($c['status']) ?></option><?php endforeach; ?>
+          </datalist>
           <?php endforeach; ?>
         </div>
         <p class="fine">Dates as MM/DD/YYYY. The template's Instructions sheet lists every column's allowed values.</p>
