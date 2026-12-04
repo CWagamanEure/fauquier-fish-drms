@@ -57,9 +57,10 @@ def table(headers, dicts):
     return [list(headers)] + [[d.get(h, "") for h in headers] for d in dicts]
 
 
-def to_csv(rows, bom=False):
+def to_csv(rows, bom=False, quote_all=False):
     out = io.StringIO()
-    csv.writer(out, lineterminator="\r\n").writerows(rows)
+    csv.writer(out, lineterminator="\r\n",
+               quoting=csv.QUOTE_ALL if quote_all else csv.QUOTE_MINIMAL).writerows(rows)
     return ("\ufeff" if bom else "").encode("utf-8") + out.getvalue().encode("utf-8")
 
 
@@ -709,6 +710,16 @@ class BulkImportTests(unittest.TestCase):
         self.act("bulk_import", again)
         snap = self.snap()
         self.assertEqual(len([g for g in snap["gifts"] if g["external_id"] == f"MC-{self.marker}-001"]), 1)
+
+    def test_bom_with_every_cell_quoted_is_read(self):
+        name, _ = self.mc_file()
+        m = self.marker
+        base = {"Donor First Name": "Quoted", "Donor Last Name": "Bom" + m, "Email": f"{m}-qb@example.test",
+                "Type": "Online", "Payment Method": "Credit Card", "Date": "01/15/2025"}
+        row = rowdict(MC_HEADERS, **{**base, "Tracking #": f"MC-{m}-QB", "Amount": "5"})
+        bulk, page = self.upload((name, to_csv(table(MC_HEADERS, [row]), bom=True, quote_all=True)))
+        self.assertIn("ready to import", page)
+        self.assertNotIn("No rows could be read", page)
 
     def test_nothing_is_saved_until_import_and_cancel_drops_it(self):
         bulk, _ = self.upload(self.mc_file())

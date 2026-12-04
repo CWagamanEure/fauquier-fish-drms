@@ -53,13 +53,15 @@ function import_read_file($path, $ext) {
     return ['headers' => $headers, 'rows' => $rows, 'error' => null];
 }
 
-/** CSV: a list of rows (lists of cells); a UTF-8 byte-order mark (Excel's "CSV UTF-8") is dropped. */
+/** CSV: a list of rows (lists of cells); a UTF-8 byte-order mark (Excel's "CSV UTF-8") is skipped before parsing. */
 function import_read_csv($path) {
     $fh = @fopen($path, 'rb');
     if (!$fh) { return null; }
+    // Consume the BOM before fgetcsv sees it: with a BOM in front of the opening quote, PHP treats the
+    // first field as unquoted and keeps the quote characters in the heading.
+    if (fread($fh, 3) !== "\xEF\xBB\xBF") { rewind($fh); }
     $grid = [];
     while (($cells = fgetcsv($fh, 0, ',', '"', '')) !== false) {
-        if (!$grid && isset($cells[0])) { $cells[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $cells[0]); }
         $grid[] = $cells;
     }
     fclose($fh);
