@@ -181,16 +181,16 @@ function import_find_donor($idText, $email, $first, $last, $org = '') {
     return [$ids[0], null];
 }
 
-/** Campaign name -> id among the campaigns the add pages offer (open ones); [id|'', error]. */
+/** Campaign name -> id among ALL campaigns (open or finished); [id|'', error]. */
 function import_find_campaign($name) {
     static $byName = null;
     if ($name === '') { return ['', null]; }
     if ($byName === null) {
         $byName = [];
-        foreach (donation_campaigns() as $id => $c) { $byName[strtolower(trim($c['name']))] = (string) $id; }
+        foreach (import_all_campaign_names() as $c) { $byName[strtolower(trim($c['name']))] = (string) $c['id']; }
     }
     $id = $byName[strtolower(trim($name))] ?? null;
-    return $id === null ? ['', "No open campaign named \"$name\"."] : [$id, null];
+    return $id === null ? ['', "No campaign named \"$name\"."] : [$id, null];
 }
 
 // ---------- one row -> form ----------
@@ -304,6 +304,14 @@ function import_check_row($type, array $cells, array &$seen, $rowNo = '?') {
         }
     }
 
+    // The campaign was matched against all campaigns, so ignore the validators' open-only campaign complaint
+    // and put back the value they blank out.
+    if (!empty($campaign)) {
+        $errors = array_values(array_filter($errors, function ($e) {
+            return strpos($e, 'Choose a campaign from the list') !== 0 && strpos($e, 'Choose an open campaign') !== 0;
+        }));
+        if (isset($form['campaign'])) { $form['campaign'] = $campaign; }
+    }
     $errors = array_values(array_unique($errors));
     if ($errors) { return ['status' => 'error', 'errors' => $errors, 'form' => $form, 'donor' => $donorId, 'match' => null, 'key' => null]; }
 
@@ -821,4 +829,13 @@ function import_row_summary($type, array $data) {
         case 'volunteer': return $pick(['Date', 'Volunteer email', 'First name', 'Last name', 'Hours']);
         default:          return $pick(['Date', 'Donor email', 'First name', 'Last name', 'Type', 'Subject']);
     }
+}
+
+/** Every campaign (open or finished), for the Fix page's search box: [['name', 'status'], ...]. */
+function import_all_campaign_names() {
+    $con = connect();
+    $rows = $con->query("SELECT id, name, status FROM campaign_summary ORDER BY FIELD(status,'active','upcoming','completed'), name")
+                ->fetch_all(MYSQLI_ASSOC);
+    mysqli_close($con);
+    return $rows;
 }

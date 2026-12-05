@@ -132,9 +132,9 @@ fishnet_open('Data & Imports', 'imports', ['donor.css', 'forms.css', 'imports.cs
             <?= auth_csrf_field() ?>
             <input type="hidden" name="action" value="bulk_upload">
             <p class="step">Upload data dumps from other sites</p>
-            <p class="section-note">Pick one or more .csv or .xlsx files (up to <?= (int) IMPORT_BULK_MAX_FILES ?>, <?= (int) (IMPORT_BULK_MAX_BYTES / 1048576) ?> MB each). Each file is matched to the site it came from and converted for you. One file can hold donors, gifts, hours and communications together.</p>
+            <p class="section-note">Pick one or more .xlsx files (up to <?= (int) (IMPORT_BULK_MAX_BYTES / 1048576) ?> MB each). Each file is matched to the site it came from and converted for you. One file can hold donors, gifts, hours and communications together.</p>
             <label class="drop-zone">
-              <input type="file" name="files[]" accept=".csv,.xlsx" multiple required>
+              <input type="file" name="files[]" accept=".xlsx" multiple required>
               <span class="drop-text">Drag files here<br>or <u>choose files</u></span>
               <span class="drop-file" hidden></span>
             </label>
