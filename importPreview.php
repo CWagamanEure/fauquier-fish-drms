@@ -4,8 +4,15 @@
 require_once 'include/fishnet-layout.php';
 require_once 'database/dbImports.php';
 
+const PREVIEW_PER_PAGE = 100;
+
 $batch = import_batch_get((int) fish_str($_GET, 'id'));
 if (!$batch || $batch['status'] === 'cancelled') {
+    // A cancelled segment of a bulk upload goes back to the bulk page while another segment is still waiting.
+    if ($batch && !empty($batch['bulk_id']) && bulk_has_open_batches($batch['bulk_id'])) {
+        header('Location: importBulk.php?bulk=' . urlencode($batch['bulk_id']), true, 303);
+        exit;
+    }
     header('Location: dataImports.php', true, 303);
     exit;
 }
@@ -17,11 +24,69 @@ if (!import_can($type)) {
     fishnet_close();
     exit;
 }
+
+function bulk_has_open_batches($bulkId) {
+    $con = connect();
+    $stmt = $con->prepare("SELECT COUNT(*) FROM import_batches WHERE bulk_id = ? AND status = 'checked'");
+    $stmt->bind_param('s', $bulkId);
+    $stmt->execute();
+    $n = (int) $stmt->get_result()->fetch_row()[0];
+    $stmt->close();
+    mysqli_close($con);
+    return $n > 0;
+}
+
+/** URL of this page with one paging parameter changed. */
+function pv_url($key, $page) {
+    $params = array_filter($_GET, 'is_string');
+    unset($params['done'], $params['review'], $params['donor_added']);
+    $params[$key] = $page;
+    return '?' . http_build_query($params);
+}
+
+/** One page of $rows for paging parameter $key: [slice, page, pages, from, to]. */
+function pv_page(array $rows, $key) {
+    $total = count($rows);
+    $pages = max(1, (int) ceil($total / PREVIEW_PER_PAGE));
+    $page = min(max(1, (int) fish_str($_GET, $key)), $pages);
+    $offset = ($page - 1) * PREVIEW_PER_PAGE;
+    return [array_slice($rows, $offset, PREVIEW_PER_PAGE), $page, $pages, $total ? $offset + 1 : 0, min($offset + PREVIEW_PER_PAGE, $total)];
+}
+
+function pv_pager($key, $page, $pages, $from, $to, $total) { ?>
+        <div class="pager">
+          <p>Showing <?= $from ?>&ndash;<?= $to ?> of <?= number_format($total) ?> rows</p>
+          <div class="pages">
+            <?php if ($page > 1): ?><a href="<?= h(pv_url($key, $page - 1)) ?>" class="pg wide">&lsaquo; Previous</a><?php endif; ?>
+            <?php for ($p = max(1, $page - 2); $p <= min($pages, $page + 2); $p++): ?>
+              <a href="<?= h(pv_url($key, $p)) ?>" class="pg<?= $p === $page ? ' on' : '' ?>"><?= $p ?></a>
+            <?php endfor; ?>
+            <?php if ($page < $pages): ?><a href="<?= h(pv_url($key, $page + 1)) ?>" class="pg wide">Next &rsaquo;</a><?php endif; ?>
+          </div>
+        </div>
+<?php }
+
+/** Template headings that hold a value in at least one of the rows, so the table stays narrow. */
+function pv_columns($type, array $rows) {
+    $cols = [];
+    foreach (array_keys(IMPORT_TYPES[$type]['columns']) as $heading) {
+        foreach ($rows as $r) {
+            if (trim((string) ($r['data'][$heading] ?? '')) !== '') { $cols[] = $heading; break; }
+        }
+    }
+    return $cols;
+}
+
 $counts = import_batch_counts((int) $batch['id']);
-$problems = import_batch_rows((int) $batch['id'], ['error', 'duplicate', 'review']);
-$ready = $batch['status'] === 'checked' ? import_batch_rows((int) $batch['id'], ['ready']) : [];
 $checked = $batch['status'] === 'checked';   // 'importing' (in progress or interrupted) shows like a finished import
+$problems = import_batch_rows((int) $batch['id'], ['error', 'duplicate', 'review']);
+$ready = $checked ? import_batch_rows((int) $batch['id'], ['ready']) : [];
+[$problemRows, $pPage, $pPages, $pFrom, $pTo] = pv_page($problems, 'pp');
+[$readyRows, $rPage, $rPages, $rFrom, $rTo] = pv_page($ready, 'rp');
+$problemCols = pv_columns($type, $problemRows);
+$readyCols = pv_columns($type, $readyRows);
 $label = IMPORT_TYPES[$type]['label'];
+$backUrl = !empty($batch['bulk_id']) ? 'importBulk.php?bulk=' . urlencode($batch['bulk_id']) : 'dataImports.php';
 
 fishnet_open('Import ' . $label, 'imports', ['donor.css', 'forms.css', 'imports.css']);
 ?>
@@ -75,12 +140,12 @@ fishnet_open('Import ' . $label, 'imports', ['donor.css', 'forms.css', 'imports.
         <h2 class="section-title">Needs review <span class="count"><?= count($problems) ?></span></h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Row</th><th>Data</th><th>Problem</th><th></th></tr></thead>
+            <thead><tr><th>Row</th><?php foreach ($problemCols as $c): ?><th><?= h($c) ?></th><?php endforeach; ?><th>Problem</th><th></th></tr></thead>
             <tbody>
-              <?php foreach ($problems as $r): $dup = import_row_is_duplicate($r); $later = $r['status'] === 'review'; ?>
+              <?php foreach ($problemRows as $r): $dup = import_row_is_duplicate($r); $later = $r['status'] === 'review'; $cells = import_cells($type, $r['data']); ?>
               <tr>
                 <td><?= (int) $r['sheet_row'] ?></td>
-                <td><?= h(import_row_summary($type, $r['data'])) ?></td>
+                <?php foreach ($problemCols as $c): ?><td><?= h($cells[$c]) ?></td><?php endforeach; ?>
                 <td class="problem"><span class="issue <?= $dup ? 'dup' : 'error' ?>"><?= $dup ? 'Possible duplicate' : 'Error' ?></span><?php if ($later): ?> <span class="issue later">Skipped for now</span><?php endif; ?><span class="sub"><?= h((string) $r['problem']) ?></span></td>
                 <td class="actions">
                   <a class="edit" href="importFix.php?row=<?= (int) $r['id'] ?>&amp;back=preview">Fix</a>
@@ -93,29 +158,34 @@ fishnet_open('Import ' . $label, 'imports', ['donor.css', 'forms.css', 'imports.
                 </td>
               </tr>
               <?php endforeach; ?>
-              <?php if (!$problems): ?><tr><td colspan="4" class="empty">Every row passed.</td></tr><?php endif; ?>
+              <?php if (!$problems): ?><tr><td colspan="<?= count($problemCols) + 3 ?>" class="empty">Every row passed.</td></tr><?php endif; ?>
             </tbody>
           </table>
         </div>
+        <?php if ($problems) { pv_pager('pp', $pPage, $pPages, $pFrom, $pTo, count($problems)); } ?>
       </section>
 
       <?php if ($ready): ?>
       <section class="card table-card data-section">
-        <h2 class="section-title">Ready to import</h2>
+        <h2 class="section-title">Ready to import <span class="count"><?= count($ready) ?></span></h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Row</th><th>Data</th></tr></thead>
+            <thead><tr><th>Row</th><?php foreach ($readyCols as $c): ?><th><?= h($c) ?></th><?php endforeach; ?><th></th></tr></thead>
             <tbody>
-              <?php foreach (array_slice($ready, 0, 200) as $r): ?>
-              <tr><td><?= (int) $r['sheet_row'] ?></td><td><?= h(import_row_summary($type, $r['data'])) ?></td></tr>
+              <?php foreach ($readyRows as $r): $cells = import_cells($type, $r['data']); ?>
+              <tr>
+                <td><?= (int) $r['sheet_row'] ?></td>
+                <?php foreach ($readyCols as $c): ?><td><?= h($cells[$c]) ?></td><?php endforeach; ?>
+                <td class="actions"><a class="edit" href="importFix.php?row=<?= (int) $r['id'] ?>&amp;back=preview">Edit</a></td>
+              </tr>
               <?php endforeach; ?>
-              <?php if (count($ready) > 200): ?><tr><td colspan="2" class="empty">and <?= count($ready) - 200 ?> more</td></tr><?php endif; ?>
             </tbody>
           </table>
         </div>
+        <?php pv_pager('rp', $rPage, $rPages, $rFrom, $rTo, count($ready)); ?>
       </section>
       <?php endif; ?>
 
-      <p class="data-section"><a href="dataImports.php" class="btn btn-outline">Back to Data &amp; Imports</a></p>
+      <p class="data-section"><a href="<?= h($backUrl) ?>" class="btn btn-outline">Back to <?= !empty($batch['bulk_id']) ? 'bulk import' : 'Data &amp; Imports' ?></a></p>
 
 <?php fishnet_close(); ?>

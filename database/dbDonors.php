@@ -10,7 +10,7 @@ const DONOR_ANONYMOUS_ID = 999;
 const DONOR_FILTERS = ['all', 'individuals', 'organizations', 'lapsed'];
 const DONOR_SORTS = ['last_gift', 'name', 'lifetime'];
 const DONOR_PREFERRED_LABELS = ['email' => 'Email', 'phone' => 'Phone', 'mail' => 'Mail', 'text' => 'Text'];
-const DONOR_STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'];
+const DONOR_STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC'];
 // Column lengths from SHOW CREATE TABLE donors; strict-mode MariaDB rejects anything longer.
 const DONOR_FIELD_LIMITS = ['first' => 100, 'middle' => 100, 'last' => 100, 'org_name' => 255, 'email' => 100,
                             'phone' => 30, 'street' => 100, 'city' => 30, 'state' => 30, 'zip' => 30];

@@ -53,13 +53,15 @@ function import_read_file($path, $ext) {
     return ['headers' => $headers, 'rows' => $rows, 'error' => null];
 }
 
-/** CSV: a list of rows (lists of cells); a UTF-8 byte-order mark (Excel's "CSV UTF-8") is dropped. */
+/** CSV: a list of rows (lists of cells); a UTF-8 byte-order mark (Excel's "CSV UTF-8") is skipped before parsing. */
 function import_read_csv($path) {
     $fh = @fopen($path, 'rb');
     if (!$fh) { return null; }
+    // Consume the BOM before fgetcsv sees it: with a BOM in front of the opening quote, PHP treats the
+    // first field as unquoted and keeps the quote characters in the heading.
+    if (fread($fh, 3) !== "\xEF\xBB\xBF") { rewind($fh); }
     $grid = [];
     while (($cells = fgetcsv($fh, 0, ',', '"', '')) !== false) {
-        if (!$grid && isset($cells[0])) { $cells[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $cells[0]); }
         $grid[] = $cells;
     }
     fclose($fh);
@@ -67,20 +69,20 @@ function import_read_csv($path) {
 }
 
 /**
- * XLSX: the first worksheet as a list of rows. Numbers formatted as dates or times come back as text.
+ * XLSX: one worksheet as a list of rows. Numbers formatted as dates or times come back as text.
  * Returns null when the file cannot be read, false when it is too large: any part over
- * IMPORT_MAX_PART_BYTES unzipped, or a cell below row IMPORT_MAX_ROWS + 1 (cell positions come from the file,
- * so they are checked before anything is built from them).
+ * $maxPart unzipped, or a cell below row $maxRows + 1 (cell positions come from the file, so they are checked
+ * before anything is built from them).
  */
-function import_read_xlsx($path) {
+function import_read_xlsx($path, $sheetIndex = 0, $maxRows = IMPORT_MAX_ROWS, $maxPart = IMPORT_MAX_PART_BYTES) {
     $zip = new ZipArchive();
     if ($zip->open($path) !== true) { return null; }
     $tooBig = false;
-    $read = function ($name) use ($zip, &$tooBig) {
+    $read = function ($name) use ($zip, &$tooBig, $maxPart) {
         $stat = $zip->statName($name);
         if ($stat === false) { return null; }
-        if ($stat['size'] > IMPORT_MAX_PART_BYTES) { $tooBig = true; return null; }
-        $xml = $zip->getFromName($name, IMPORT_MAX_PART_BYTES);
+        if ($stat['size'] > $maxPart) { $tooBig = true; return null; }
+        $xml = $zip->getFromName($name, $maxPart);
         if ($xml === false) { return null; }
         $prev = libxml_use_internal_errors(true);
         $doc = simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET);   // no network, no external entities
@@ -88,12 +90,12 @@ function import_read_xlsx($path) {
         return $doc === false ? null : $doc;
     };
 
-    // First sheet's file from the workbook relationships (usually xl/worksheets/sheet1.xml).
-    $sheetPath = 'xl/worksheets/sheet1.xml';
+    // The selected sheet's file from the workbook relationships (usually xl/worksheets/sheetN.xml).
+    $sheetPath = 'xl/worksheets/sheet' . ((int) $sheetIndex + 1) . '.xml';
     $wb = $read('xl/workbook.xml');
     $rels = $read('xl/_rels/workbook.xml.rels');
-    if ($wb && $rels && isset($wb->sheets->sheet[0])) {
-        $rid = (string) $wb->sheets->sheet[0]->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
+    if ($wb && $rels && isset($wb->sheets->sheet[(int) $sheetIndex])) {
+        $rid = (string) $wb->sheets->sheet[(int) $sheetIndex]->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
         foreach ($rels->Relationship as $rel) {
             if ((string) $rel['Id'] === $rid) {
                 $target = ltrim((string) $rel['Target'], '/');
@@ -138,7 +140,7 @@ function import_read_xlsx($path) {
     foreach ($sheet->sheetData->row as $row) {
         $r = (int) $row['r'] - 1;
         if ($r < 0) { continue; }
-        if ($r > IMPORT_MAX_ROWS) { return false; }
+        if ($r > $maxRows) { return false; }
         foreach ($row->c as $c) {
             $col = import_xlsx_col(preg_replace('/\d+/', '', (string) $c['r']));
             if ($col < 0 || $col >= IMPORT_MAX_COLUMNS) { continue; }
@@ -186,4 +188,21 @@ function import_excel_serial($serial, $kind) {
     }
     $d = (new DateTime('1899-12-30'))->modify('+' . (int) floor($f) . ' days');
     return $d->format('m/d/Y');
+}
+
+/** Sheet names of an .xlsx in workbook order; ['Sheet1'] when the workbook part cannot be read. */
+function import_xlsx_sheet_names($path) {
+    $zip = new ZipArchive();
+    if ($zip->open($path) !== true) { return ['Sheet1']; }
+    $xml = $zip->getFromName('xl/workbook.xml', IMPORT_MAX_PART_BYTES);
+    $zip->close();
+    if ($xml === false) { return ['Sheet1']; }
+    $prev = libxml_use_internal_errors(true);
+    $doc = simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET);
+    libxml_use_internal_errors($prev);
+    $names = [];
+    if ($doc && isset($doc->sheets->sheet)) {
+        foreach ($doc->sheets->sheet as $sheet) { $names[] = (string) $sheet['name']; }
+    }
+    return $names ?: ['Sheet1'];
 }

@@ -494,7 +494,7 @@ class DonorPagesTests(unittest.TestCase):
         stored = fixture("donor_read", id=self.donor_id)["donor"]
         token = manager.token(f"updateDonor.php?id={self.donor_id}")
         _, body = self.get(manager, f"updateDonor.php?id={self.donor_id}")
-        self.assertIn('<option value="DC" selected>Other: DC</option>', body)
+        self.assertIn('<option value="DC" selected>DC</option>', body)
         status, headers, _ = manager.request(f"updateDonor.php?id={self.donor_id}", {
             "csrf_token": token, "type": "Individual", "first": stored["first"], "middle": "", "last": stored["last"],
             "email": stored["email"], "phone": stored["phone"], "preferred": "Text", "street": stored["street"],
